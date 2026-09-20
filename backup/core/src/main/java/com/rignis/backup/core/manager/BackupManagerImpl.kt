@@ -125,6 +125,41 @@ class BackupManagerImpl(
         Result.success(Unit)
     }
 
+    override suspend fun hasExistingVault(host: BackupAuthHost): Result<Boolean> = mutex.withLock {
+        ensureStateRestored()
+        val token = cachedAccessToken ?: authenticator.authorizeDriveAppData(host)
+            .getOrElse { return@withLock Result.failure(it) }.also { cachedAccessToken = it }
+        vaultMetaStore.fetch(token).map { it != null }
+    }
+
+    override suspend fun overwriteBackupVault(
+        host: BackupAuthHost, cipherManager: CipherManager, code: CharArray
+    ): Result<Unit> = mutex.withLock {
+        ensureStateRestored()
+        val settings = syncDataStore.backupSettings()
+            ?: return@withLock Result.failure(IllegalStateException("Link a Google account first"))
+        val token = cachedAccessToken ?: authenticator.authorizeDriveAppData(host)
+            .getOrElse { return@withLock Result.failure(it) }.also { cachedAccessToken = it }
+
+        // Wipe every existing file, not just the vault meta - otherwise any
+        // secret blob left under the discarded key becomes a permanently
+        // unreadable orphan (no code can ever decrypt it again).
+        driveClient.listAppDataFiles(token).getOrElse { return@withLock Result.failure(it) }.forEach { file ->
+            driveClient.deleteFile(token, file.fileId)
+        }
+
+        val unlocked = vaultMetaStore.setPassword(token, code).getOrElse { return@withLock Result.failure(it) }
+        keyHolder.unlock(unlocked.derivedKey.keyBytes, unlocked.keyEpoch)
+        // The vault is now empty, so the ordinary local-only-push path picks
+        // up every secret on the next sync regardless of lastSyncedVersion -
+        // this only needs to invalidate blobs sealed under the old key.
+        syncDataStore.clearAllStagedBlobs()
+        codeStore.store(cipherManager, code)
+        syncDataStore.saveBackupSettings(settings.copy(keyEpoch = unlocked.keyEpoch))
+        _backupState.value = BackupState.Ready(settings.accountEmail, settings.lastSyncAt ?: 0L)
+        Result.success(Unit)
+    }
+
     override suspend fun unlockWithCode(cipherManager: CipherManager, code: CharArray): Result<Unit> =
         mutex.withLock { unlockWithCodeLocked(cipherManager, code) }
 

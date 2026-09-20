@@ -127,13 +127,21 @@ fun CloudBackupRoute(
     }
 
     state.pendingGeneratedCode?.let { code ->
-        GeneratedCodeDialog(
-            code = code,
-            busy = state.isBusy,
-            onCopy = { clipBoardHandler.copyPassword(code) },
-            onConfirm = { onAction(BackupPageAction.SubmitCode(host, cipherManager, code)) },
-            onDismiss = { onAction(BackupPageAction.DismissGeneratedCode) }
-        )
+        if (state.vaultOverwriteWarning) {
+            OverwriteVaultWarningDialog(
+                busy = state.isBusy,
+                onConfirm = { onAction(BackupPageAction.ConfirmOverwriteVault(host, cipherManager)) },
+                onDismiss = { onAction(BackupPageAction.DismissOverwriteWarning) }
+            )
+        } else {
+            GeneratedCodeDialog(
+                code = code,
+                busy = state.isBusy,
+                onCopy = { clipBoardHandler.copyPassword(code) },
+                onConfirm = { onAction(BackupPageAction.ConfirmGeneratedCode(host, cipherManager)) },
+                onDismiss = { onAction(BackupPageAction.DismissGeneratedCode) }
+            )
+        }
     }
 
     state.revealedCode?.let { code ->
@@ -423,6 +431,21 @@ private fun DisconnectDialog(
         dismissButton = {
             TextButton(onClick = onDeleteCloudCopy) { Text(stringResource(R.string.disconnect_backup_delete_cloud_copy)) }
         }
+    )
+}
+
+@Composable
+private fun OverwriteVaultWarningDialog(busy: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.overwrite_vault_title)) },
+        text = { Text(stringResource(R.string.overwrite_vault_message)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !busy) {
+                Text(stringResource(R.string.overwrite_vault_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 

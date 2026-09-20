@@ -64,7 +64,7 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     debugImplementation(libs.androidx.ui.tooling)
 
-
+    implementation(libs.timber.logging)
 
     implementation(project(":auth:domain"))
     implementation(project(":common"))

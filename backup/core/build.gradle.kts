@@ -5,6 +5,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.rignisCommonAndroidPlugin)
 }
 
 // GOOGLE_SERVER_CLIENT_ID is the Web OAuth client ID from Google Cloud

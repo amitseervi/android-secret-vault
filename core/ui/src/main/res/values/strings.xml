@@ -77,6 +77,9 @@
     <string name="generic_action_failed">That didn\'t work. Please check your backup key and try again.</string>
     <string name="reauthorize_drive_access">Reauthorize Google Drive access</string>
     <string name="needs_reauth_message">Drive access was revoked. Reauthorize to keep backing up.</string>
+    <string name="overwrite_vault_title">A backup key is already set</string>
+    <string name="overwrite_vault_message">This Google account already has a backup key. Continuing will overwrite it - any previous backup made with the old key can never be read again, by anyone, including you.</string>
+    <string name="overwrite_vault_confirm">Overwrite it</string>
 
     <string name="sync_issues_title">Sync Issues</string>
     <string name="no_sync_issues">No sync issues right now</string>
