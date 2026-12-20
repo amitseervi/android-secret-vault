@@ -16,9 +16,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import com.rignis.core.ui.R
 import com.rignis.core.ui.analytics.TrackScreen
 import com.rignis.core.ui.viewmodels.backup.BackupPageAction
 import com.rignis.core.ui.viewmodels.backup.BackupViewModel
+import com.rignis.core.ui.viewmodels.backup.ConflictPreviewUi
 import com.rignis.mysecret.analytics.api.Analytics
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,16 +102,34 @@ fun SyncIssuesRoute(
                             viewModel.onAction(
                                 BackupPageAction.ResolveIssue(issue.secretId, resolution, host, cipherManager)
                             )
+                        },
+                        onCompare = {
+                            viewModel.onAction(BackupPageAction.PreviewConflict(issue.secretId, cipherManager))
                         }
                     )
                 }
             }
         }
     }
+
+    state.conflictPreview?.let { preview ->
+        ConflictPreviewDialog(
+            preview = preview,
+            busy = state.isBusy,
+            onResolve = { resolution ->
+                viewModel.onAction(
+                    BackupPageAction.ResolveIssue(preview.secretId, resolution, host, cipherManager)
+                )
+            },
+            onDismiss = { viewModel.onAction(BackupPageAction.DismissConflictPreview) }
+        )
+    }
 }
 
 @Composable
-private fun SyncIssueRow(issue: SyncIssue, busy: Boolean, onResolve: (ConflictResolution) -> Unit) {
+private fun SyncIssueRow(
+    issue: SyncIssue, busy: Boolean, onResolve: (ConflictResolution) -> Unit, onCompare: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -130,25 +151,76 @@ private fun SyncIssueRow(issue: SyncIssue, busy: Boolean, onResolve: (ConflictRe
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (issue.kind == SyncIssueKind.CONFLICT) {
+                    OutlinedButton(onClick = onCompare, enabled = !busy) {
+                        Text(stringResource(R.string.sync_issue_compare))
+                    }
+                }
                 if (issue.canPullFromCloud) {
                     OutlinedButton(onClick = { onResolve(ConflictResolution.ACCEPT_REMOTE) }, enabled = !busy) {
                         Text(stringResource(R.string.sync_issue_pull_from_cloud))
                     }
                 }
-                if (issue.canOverrideCloud) {
-                    OutlinedButton(onClick = { onResolve(ConflictResolution.ACCEPT_LOCAL) }, enabled = !busy) {
-                        Text(
-                            if (issue.kind == SyncIssueKind.CONFLICT) {
-                                stringResource(R.string.sync_issue_keep_this_device)
-                            } else {
-                                stringResource(R.string.sync_issue_retry)
-                            }
-                        )
-                    }
+            }
+            if (issue.canOverrideCloud) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onResolve(ConflictResolution.ACCEPT_LOCAL) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (issue.kind == SyncIssueKind.CONFLICT) {
+                            stringResource(R.string.sync_issue_keep_this_device)
+                        } else {
+                            stringResource(R.string.sync_issue_retry)
+                        }
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ConflictPreviewDialog(
+    preview: ConflictPreviewUi, busy: Boolean, onResolve: (ConflictResolution) -> Unit, onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.conflict_preview_title)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(R.string.conflict_preview_this_device),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(preview.localTitle.ifBlank { stringResource(R.string.untitled_secret) })
+                Text(preview.localBody, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.conflict_preview_cloud), style = MaterialTheme.typography.labelLarge)
+                Text(preview.remoteTitle.ifBlank { stringResource(R.string.untitled_secret) })
+                Text(preview.remoteBody, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onResolve(ConflictResolution.ACCEPT_REMOTE) }, enabled = !busy) {
+                Text(stringResource(R.string.sync_issue_pull_from_cloud))
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onResolve(ConflictResolution.ACCEPT_LOCAL) }, enabled = !busy) {
+                    Text(stringResource(R.string.sync_issue_keep_this_device))
+                }
+                TextButton(onClick = onDismiss, enabled = !busy) {
+                    Text(stringResource(R.string.conflict_preview_close))
+                }
+            }
+        }
+    )
 }
 
 private fun SyncIssueKind.label(): Int = when (this) {

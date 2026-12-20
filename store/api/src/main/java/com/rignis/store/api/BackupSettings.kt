@@ -25,14 +25,22 @@ data class StoredBackupCode(val cipherText: ByteArray, val iv: ByteArray) {
     }
 }
 
+// The backup key is stored before any Google account is linked, so
+// accountEmail is null until linking succeeds (and storedCode is null on a
+// legacy row that was linked without one).
+//
 // Everything about the backup link that must survive a process restart -
 // unlike the Argon2-derived encryption key itself, which is deliberately
 // never persisted. keyEpoch is whatever this device last confirmed
 // unlocking with, so a mismatch against Drive's vault meta means the
 // backup key changed elsewhere.
 data class BackupSettings(
-    val accountEmail: String,
+    val accountEmail: String?,
     val keyEpoch: String?,
     val lastSyncAt: Long?,
-    val storedCode: StoredBackupCode?
+    val storedCode: StoredBackupCode?,
+    // Which of the account's (possibly several) named vaults this device is
+    // linked to. Null on rows persisted before multi-alias support existed -
+    // callers treat that the same as the "default" alias.
+    val alias: String? = null
 )

@@ -1,103 +1,80 @@
 package com.rignis.auth.data
 
-import android.os.Build
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
+import com.rignis.auth.data.KeystoreEncryptor.Companion.CIPHER_TRANSFORMATION
+import com.rignis.auth.data.KeystoreEncryptor.Companion.CREDENTIAL_KEY_ALIAS
+import com.rignis.auth.data.KeystoreEncryptor.Companion.getSecretKey
+import com.rignis.auth.data.KeystoreEncryptor.Companion.resolveKeyAlias
+import com.rignis.auth.domain.AppLockManager
 import com.rignis.auth.domain.CanAuthenticate
 import com.rignis.auth.domain.CipherManager
 import com.rignis.auth.domain.EncryptedData
+import com.rignis.auth.domain.LockMethod
 import com.rignis.common.ExecutorFactory
 import com.rignis.common.callbackToSuspend
-import java.security.KeyStore
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 
 class CipherManagerImpl(
-    private val executorFactory: ExecutorFactory, private val activity: FragmentActivity
+    private val executorFactory: ExecutorFactory,
+    private val activity: FragmentActivity,
+    private val appLockManager: AppLockManager,
+    private val dekHolder: DekHolder,
+    private val keystoreEncryptor: KeystoreEncryptor
 ) : CipherManager {
-    companion object {
 
-        private const val KEY_STORE_PROVIDER = "AndroidKeyStore"
-        private const val KEY_ALIAS = "rignis_secure_key"
-        private const val CIPHER_TRANSFORMATION =
-            KeyProperties.KEY_ALGORITHM_AES + "/" + KeyProperties.BLOCK_MODE_GCM + "/" + KeyProperties.ENCRYPTION_PADDING_NONE
+    private val keyAlias = resolveKeyAlias()
 
-        private fun getSecretKey(): SecretKey? {
-            val keyStore = KeyStore.getInstance(KEY_STORE_PROVIDER)
-            keyStore.load(null)
-            if (!keyStore.containsAlias(KEY_ALIAS)) {
-                return null
-            }
-            return keyStore.getKey(KEY_ALIAS, null) as SecretKey
+    // DEVICE_CREDENTIAL with a CryptoObject is only supported on API 30+.
+    private val authenticators =
+        if (keyAlias == CREDENTIAL_KEY_ALIAS) BIOMETRIC_STRONG or DEVICE_CREDENTIAL else BIOMETRIC_STRONG
+
+    // PIN/pattern mode uses the session-unlocked DEK directly (plain AES-GCM,
+    // no Keystore/biometric involved) instead of the per-operation Keystore
+    // key below - biometric mode is entirely unchanged by this branch.
+    private suspend fun usesPinDek(): Boolean =
+        when (appLockManager.currentLockMethod()) {
+            LockMethod.PIN, LockMethod.PATTERN -> true
+            else -> false
         }
-
-        private fun generateKey() {
-            val existingKey = getSecretKey()
-            if (existingKey != null) {
-                return
-            }
-
-            val keyGen = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_AES, KEY_STORE_PROVIDER
-            )
-            val specBuilder = KeyGenParameterSpec.Builder(
-                KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-
-            if (BuildConfig.DEBUG) {
-                // Debug builds skip biometric enforcement on the key itself so
-                // automated tools can exercise the unlock/view flow without a
-                // real fingerprint. Never true for release builds.
-                specBuilder.setUserAuthenticationRequired(false)
-            } else {
-                specBuilder.setUserAuthenticationRequired(true)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    specBuilder.setUserAuthenticationParameters(
-                        0, KeyProperties.AUTH_BIOMETRIC_STRONG
-                    )
-                } else {
-                    specBuilder.setUserAuthenticationValidityDurationSeconds(0)
-                }
-            }
-
-            keyGen.init(specBuilder.build())
-            keyGen.generateKey()
-        }
-    }
-
-    init {
-        generateKey()
-    }
 
     override suspend fun encryptData(data: ByteArray): EncryptedData {
-        val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
+        if (usesPinDek()) {
+            val dek = dekHolder.keyOrNull() ?: error("PIN session is locked")
+            val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(dek, "AES"))
+            return EncryptedData(cipher.doFinal(data), cipher.iv)
+        }
 
-        val iv = cipher.iv
-        val cipherBytes = cipher.doFinal(data)
-
-        return EncryptedData(cipherBytes, iv)
-
+        return keystoreEncryptor.encrypt(data)
     }
 
     override suspend fun decryptData(
         body: ByteArray,
         iv: ByteArray,
     ): Result<ByteArray> {
+        if (usesPinDek()) {
+            val dek = dekHolder.keyOrNull() ?: return Result.failure(IllegalStateException("PIN session is locked"))
+            return try {
+                val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(dek, "AES"), GCMParameterSpec(128, iv))
+                Result.success(cipher.doFinal(body))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
         if (BuildConfig.DEBUG) {
             // The key generated for debug builds has no biometric requirement,
             // so decryption can happen directly without a BiometricPrompt.
             return try {
                 val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-                cipher.init(Cipher.DECRYPT_MODE, getSecretKey(), GCMParameterSpec(128, iv))
+                cipher.init(Cipher.DECRYPT_MODE, getSecretKey(keyAlias), GCMParameterSpec(128, iv))
                 Result.success(cipher.doFinal(body))
             } catch (e: Exception) {
                 Result.failure(e)
@@ -141,19 +118,28 @@ class CipherManagerImpl(
                 }
             })
 
-        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Secure Login")
-            .setAllowedAuthenticators(BIOMETRIC_STRONG).setNegativeButtonText("Negative")
-            .setDescription("Authenticate to continue").build()
+        val infoBuilder = BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Secure Login")
+            .setAllowedAuthenticators(authenticators)
+            .setDescription("Authenticate to continue")
+        // A negative button is not allowed when device credential is an accepted authenticator.
+        if (authenticators and DEVICE_CREDENTIAL == 0) {
+            infoBuilder.setNegativeButtonText("Negative")
+        }
+        val info = infoBuilder.build()
 
         val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
         val spec = GCMParameterSpec(128, iv)
-        cipher.init(Cipher.DECRYPT_MODE, getSecretKey(), spec)
+        cipher.init(Cipher.DECRYPT_MODE, getSecretKey(keyAlias), spec)
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
     override suspend fun canAuthenticate(): CanAuthenticate {
+        // PIN/pattern mode is gated by the app's own onboarding/unlock
+        // screens, not system biometric hardware - this check is moot there.
+        if (usesPinDek()) return CanAuthenticate.YES
+
         val biometricManager = BiometricManager.from(activity)
-        return when (biometricManager.canAuthenticate(BIOMETRIC_STRONG)) {
+        return when (biometricManager.canAuthenticate(authenticators)) {
             BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> CanAuthenticate.HW_UNAVAILABLE
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> CanAuthenticate.NOT_ENROLLED
             BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> CanAuthenticate.NO_HARDWARE

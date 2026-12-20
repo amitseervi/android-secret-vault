@@ -1,13 +1,12 @@
-package com.rignis.backup.core.crypto
+package com.rignis.crypto.core
 
-// Wire format for a single backup-encrypted secret's bytes, as they'd be
-// written to one Drive file: magic + format version + iv length + iv +
-// (AES-GCM ciphertext || 16-byte tag). Packing the IV alongside the
-// ciphertext is only needed for the single-blob-per-file upload payload -
-// locally, iv and cipherText are kept as separate columns (see
-// StagedBackupBlob), so this is unpack/pack only, never how data rests on
-// device.
-object BackupEnvelope {
+// Wire format for packing an iv + AES-GCM ciphertext (with its tag) into one
+// blob: magic + format version + iv length + iv + ciphertext||tag. Useful
+// wherever iv and ciphertext need to travel/rest as a single value (e.g. one
+// Drive file per secret) - locally, iv and cipherText are more often kept as
+// separate columns, so this is pack/unpack only, never how data rests on
+// device by itself.
+object CipherEnvelope {
     private val MAGIC = byteArrayOf('R'.code.toByte(), 'G'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte())
     private const val FORMAT_VERSION: Byte = 1
 

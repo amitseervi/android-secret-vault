@@ -1,4 +1,4 @@
-package com.rignis.backup.core.crypto
+package com.rignis.crypto.core
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
@@ -9,11 +9,11 @@ import javax.crypto.AEADBadTagException
 
 // Plain JVM tests - AES/GCM here is standard javax.crypto, no Android/JNI
 // involved, so this runs in milliseconds without a device.
-class BackupCipherTest {
+class AesGcmCipherTest {
 
-    private fun randomKeyCipher(): BackupCipher {
+    private fun randomKeyCipher(): AesGcmCipher {
         val rawKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        return BackupCipher(BackupCipher.keyFrom(rawKey))
+        return AesGcmCipher(AesGcmCipher.keyFrom(rawKey))
     }
 
     @Test
@@ -55,7 +55,7 @@ class BackupCipherTest {
     }
 
     @Test
-    fun open_failsWhenSecretIdAadDoesNotMatch() {
+    fun open_failsWhenContextIdAadDoesNotMatch() {
         val cipher = randomKeyCipher()
         val sealed = cipher.seal("secret-1", 1L, "hunter2".toByteArray())
 

@@ -70,9 +70,11 @@ class FakeSyncDataStore : SyncDataStore {
         )
     }
 
-    override suspend fun bumpVersionForOverride(secretId: String, newVersion: Long): SecretSyncRef {
+    override suspend fun bumpVersionForOverride(secretId: String, newVersion: Long, supersedesRemoteVersion: Long): SecretSyncRef {
         val existing = secrets[secretId] ?: error("secret $secretId not found")
-        val updated = existing.copy(version = newVersion, updatedAt = System.currentTimeMillis())
+        val updated = existing.copy(
+            version = newVersion, updatedAt = System.currentTimeMillis(), lastSyncedVersion = supersedesRemoteVersion
+        )
         secrets[secretId] = updated
         return updated
     }
@@ -101,10 +103,11 @@ class FakeSyncDataStore : SyncDataStore {
         itemStates[secretId] = existing.copy(status = SyncItemStatus.NOT_STAGED)
     }
 
-    override suspend fun recordFailure(secretId: String, kind: SyncFailureKind, detail: String?) {
+    override suspend fun recordFailure(secretId: String, kind: SyncFailureKind, detail: String?, remoteFileId: String?) {
         val existing = itemStates[secretId] ?: blankRecord(secretId)
         itemStates[secretId] = existing.copy(
             status = SyncItemStatus.FAILED, failureKind = kind, failureDetail = detail,
+            remoteFileId = remoteFileId ?: existing.remoteFileId,
             attemptCount = existing.attemptCount + 1, lastAttemptAt = System.currentTimeMillis()
         )
     }
@@ -117,6 +120,10 @@ class FakeSyncDataStore : SyncDataStore {
             status = SyncItemStatus.CONFLICT, remoteVersion = remoteVersion, remoteUpdatedAt = remoteUpdatedAt,
             remoteDeleted = remoteDeleted, lastAttemptAt = System.currentTimeMillis()
         )
+    }
+
+    override suspend fun dismissIssue(secretId: String) {
+        itemStates.remove(secretId)
     }
 
     override suspend fun purgeConfirmedTombstones(olderThanMillis: Long) = Unit

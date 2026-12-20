@@ -42,8 +42,15 @@ interface SecretStoreDao {
     )
     suspend fun applyRemoteTombstone(id: String, version: Long, at: Long)
 
-    @Query("UPDATE secret_data SET version=:version, updated_at=:at WHERE id=:id")
-    suspend fun bumpVersionForOverride(id: String, version: Long, at: Long)
+    // last_synced_version must be set to the remote version being overridden
+    // (not left stale) - otherwise the next sync pass still sees both local
+    // and remote as "changed since last sync" and re-parks this as a brand
+    // new conflict instead of pushing the override, forever.
+    @Query(
+        "UPDATE secret_data SET version=:version, updated_at=:at, last_synced_version=:supersedesRemoteVersion " +
+                "WHERE id=:id"
+    )
+    suspend fun bumpVersionForOverride(id: String, version: Long, at: Long, supersedesRemoteVersion: Long)
 
     @Query("UPDATE secret_data SET last_synced_version=:version WHERE id=:id")
     suspend fun markSynced(id: String, version: Long)

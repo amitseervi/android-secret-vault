@@ -52,7 +52,7 @@ class GoogleAccountAuthenticatorImpl(
     }
 
     override suspend fun authorizeDriveAppData(host: BackupAuthHost): Result<String> = runCatching {
-        val client = Identity.getAuthorizationClient(host.activity)
+        val client = Identity.getAuthorizationClient(host.context)
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(DRIVE_APPDATA_SCOPE))).build()
 

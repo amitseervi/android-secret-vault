@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
+import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -239,7 +240,10 @@ fun BiometricEnrollButton() {
     val context = LocalContext.current
     Button(onClick = {
         try {
-            val intent = Intent(Settings.ACTION_BIOMETRIC_ENROLL)
+            val intent = Intent(Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
+                Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
             context.startActivity(Intent(Settings.ACTION_SETTINGS))

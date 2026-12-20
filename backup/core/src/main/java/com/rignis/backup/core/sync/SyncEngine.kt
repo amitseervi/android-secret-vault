@@ -1,14 +1,15 @@
 package com.rignis.backup.core.sync
 
 import com.rignis.auth.domain.CipherManager
+import com.rignis.backup.api.DEFAULT_VAULT_ALIAS
 import com.rignis.backup.api.RemoteSecretMeta
-import com.rignis.backup.core.crypto.BackupCipher
-import com.rignis.backup.core.crypto.BackupEnvelope
 import com.rignis.backup.core.crypto.BackupKeyHolder
 import com.rignis.backup.core.crypto.SecretPayload
 import com.rignis.backup.core.drive.DriveClient
 import com.rignis.backup.core.drive.DriveException
 import com.rignis.backup.core.drive.DriveFileMeta
+import com.rignis.crypto.core.AesGcmCipher
+import com.rignis.crypto.core.CipherEnvelope
 import com.rignis.store.api.EncryptedDataEntry
 import com.rignis.store.api.ParkedRemoteSecret
 import com.rignis.store.api.SecretSyncRef
@@ -28,13 +29,19 @@ data class SyncOutcome(
 class SyncEngine(
     private val driveClient: DriveClient, private val syncDataStore: SyncDataStore, private val keyHolder: BackupKeyHolder
 ) {
-    suspend fun run(accessToken: String, cipherManager: CipherManager): SyncOutcome {
+    suspend fun run(accessToken: String, cipherManager: CipherManager, alias: String = DEFAULT_VAULT_ALIAS): SyncOutcome {
         val cipher = keyHolder.cipherOrNull() ?: return SyncOutcome(0, 0, 0, 0, 0)
 
         val remoteFiles = driveClient.listAppDataFiles(accessToken).getOrElse {
             return SyncOutcome(0, 0, 0, 1, 0)
         }
-        val remoteBySecretId = remoteFiles.mapNotNull { it.toRemoteMeta() }.associateBy { it.secretId }
+        // Every secret file is tagged with the alias of the vault that wrote
+        // it; a file with no "alias" property predates multi-alias support
+        // and is treated as belonging to DEFAULT_VAULT_ALIAS. Filtering here
+        // (rather than in DriveClient) keeps one flat Drive app-data folder
+        // but stops two vaults on the same account from ever seeing, pulling,
+        // or colliding with each other's secret content.
+        val remoteBySecretId = remoteFiles.mapNotNull { it.toRemoteMeta(alias) }.associateBy { it.secretId }
         val localRefs = syncDataStore.localSyncRefs().associateBy { it.id }
 
         var pushed = 0
@@ -52,7 +59,7 @@ class SyncEngine(
                         if (!remote.deleted && pull(accessToken, id, remote, cipher, cipherManager)) pulled++
                     }
 
-                    local != null && remote == null -> when (push(accessToken, local, null)) {
+                    local != null && remote == null -> when (push(accessToken, local, null, alias)) {
                         PushResult.PUSHED -> pushed++
                         PushResult.NOT_STAGED -> skippedNotStaged++
                     }
@@ -62,7 +69,7 @@ class SyncEngine(
                         val remoteChanged = local.lastSyncedVersion != remote.version
                         when {
                             !localChanged && !remoteChanged -> Unit
-                            localChanged && !remoteChanged -> when (push(accessToken, local, remote.fileId)) {
+                            localChanged && !remoteChanged -> when (push(accessToken, local, remote.fileId, alias)) {
                                 PushResult.PUSHED -> pushed++
                                 PushResult.NOT_STAGED -> skippedNotStaged++
                             }
@@ -80,27 +87,35 @@ class SyncEngine(
                     }
                 }
             } catch (e: Exception) {
-                syncDataStore.recordFailure(id, e.toFailureKind(), e.driveDetailOrNull())
+                syncDataStore.recordFailure(id, e.toFailureKind(), e.driveDetailOrNull(), remote?.fileId)
                 failed++
             }
         }
         return SyncOutcome(pushed, pulled, conflicts, failed, skippedNotStaged)
     }
 
+    // For an issue with no local secret to reconcile against (a remote-only
+    // orphan, e.g. a stale file from a forgotten/previous vault epoch) -
+    // the only resolution is to remove the unreadable file from Drive so it
+    // stops being rediscovered on every subsequent run.
+    suspend fun deleteRemoteOrphan(accessToken: String, fileId: String): Result<Unit> =
+        driveClient.deleteFile(accessToken, fileId)
+
     private enum class PushResult { PUSHED, NOT_STAGED }
 
-    private suspend fun push(accessToken: String, local: SecretSyncRef, existingFileId: String?): PushResult {
+    private suspend fun push(accessToken: String, local: SecretSyncRef, existingFileId: String?, alias: String): PushResult {
         val blob = syncDataStore.stagedBlob(local.id)
         if (blob == null || blob.version != local.version) {
             syncDataStore.recordNotStaged(local.id)
             return PushResult.NOT_STAGED
         }
-        val content = BackupEnvelope.pack(blob.iv, blob.cipherText)
+        val content = CipherEnvelope.pack(blob.iv, blob.cipherText)
         val appProperties = mapOf(
             "secretId" to local.id,
             "version" to local.version.toString(),
             "deleted" to local.isDeleted.toString(),
-            "updatedAt" to local.updatedAt.toString()
+            "updatedAt" to local.updatedAt.toString(),
+            "alias" to alias
         )
         val fileMeta = if (existingFileId != null) {
             driveClient.patchFile(accessToken, existingFileId, appProperties, content).getOrThrow()
@@ -112,14 +127,14 @@ class SyncEngine(
     }
 
     private suspend fun pull(
-        accessToken: String, secretId: String, remote: RemoteSecretMeta, cipher: BackupCipher, cipherManager: CipherManager
+        accessToken: String, secretId: String, remote: RemoteSecretMeta, cipher: AesGcmCipher, cipherManager: CipherManager
     ): Boolean {
         if (remote.deleted) {
             syncDataStore.applyRemoteTombstone(secretId, remote.version, remote.updatedAt)
             return true
         }
         val bytes = driveClient.downloadFile(accessToken, remote.fileId).getOrThrow()
-        val unpacked = BackupEnvelope.unpack(bytes)
+        val unpacked = CipherEnvelope.unpack(bytes)
         val plaintext = cipher.open(secretId, remote.version, unpacked.iv, unpacked.cipherTextWithTag)
         val payload = SecretPayload.unpack(plaintext)
         val encrypted = cipherManager.encryptData(payload.body)
@@ -131,7 +146,7 @@ class SyncEngine(
     }
 
     private suspend fun park(
-        accessToken: String, local: SecretSyncRef, remote: RemoteSecretMeta, cipher: BackupCipher, cipherManager: CipherManager
+        accessToken: String, local: SecretSyncRef, remote: RemoteSecretMeta, cipher: AesGcmCipher, cipherManager: CipherManager
     ) {
         if (remote.deleted) {
             // A tombstone carries no content to park - the placeholders here
@@ -148,7 +163,7 @@ class SyncEngine(
             return
         }
         val bytes = driveClient.downloadFile(accessToken, remote.fileId).getOrThrow()
-        val unpacked = BackupEnvelope.unpack(bytes)
+        val unpacked = CipherEnvelope.unpack(bytes)
         val plaintext = cipher.open(local.id, remote.version, unpacked.iv, unpacked.cipherTextWithTag)
         val payload = SecretPayload.unpack(plaintext)
         val encrypted = cipherManager.encryptData(payload.body)
@@ -162,7 +177,8 @@ class SyncEngine(
         syncDataStore.recordConflict(local.id, remote.version, remote.updatedAt, false, remote.fileId)
     }
 
-    private fun DriveFileMeta.toRemoteMeta(): RemoteSecretMeta? {
+    private fun DriveFileMeta.toRemoteMeta(alias: String): RemoteSecretMeta? {
+        if ((appProperties["alias"] ?: DEFAULT_VAULT_ALIAS) != alias) return null
         val secretId = appProperties["secretId"] ?: return null
         val version = appProperties["version"]?.toLongOrNull() ?: return null
         val deleted = appProperties["deleted"]?.toBoolean() ?: false

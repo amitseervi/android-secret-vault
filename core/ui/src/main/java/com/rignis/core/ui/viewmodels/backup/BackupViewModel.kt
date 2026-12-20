@@ -5,10 +5,13 @@ import com.rignis.auth.domain.CipherManager
 import com.rignis.backup.api.BackupAuthHost
 import com.rignis.backup.api.BackupManager
 import com.rignis.backup.api.BackupState
+import com.rignis.backup.api.ConflictPreview
 import com.rignis.backup.api.ConflictResolution
 import com.rignis.backup.api.SyncIssue
 import com.rignis.backup.api.SyncStatus
 import com.rignis.backup.api.SyncTrigger
+import com.rignis.backup.api.VaultAlreadyExistsException
+import com.rignis.backup.api.WrongBackupPasswordException
 import com.rignis.core.base.BaseViewModel
 import com.rignis.mysecret.analytics.api.Analytics
 import com.rignis.mysecret.analytics.api.AnalyticsEvent
@@ -31,9 +34,16 @@ data class BackupPageState(
     val enteredCode: String = "",
     val pendingGeneratedCode: String? = null,
     val revealedCode: String? = null,
-    val vaultOverwriteWarning: Boolean = false,
-    val lastActionFailed: Boolean = false
+    val lastActionFailed: Boolean = false,
+    val failureReason: BackupFailureReason? = null,
+    val conflictPreview: ConflictPreviewUi? = null
 )
+
+enum class BackupFailureReason { WRONG_KEY, VAULT_ALREADY_EXISTS }
+
+// Decoded to String immediately on decrypt - the UI never holds raw
+// plaintext bytes any longer than it has to.
+data class ConflictPreviewUi(val secretId: String, val localTitle: String, val localBody: String, val remoteTitle: String, val remoteBody: String)
 
 sealed interface BackupPageAction {
     data class LinkAccount(val host: BackupAuthHost) : BackupPageAction
@@ -41,28 +51,22 @@ sealed interface BackupPageAction {
     data object DismissGeneratedCode : BackupPageAction
     data class UpdateEnteredCode(val value: String) : BackupPageAction
 
-    // Works whether this account has no vault yet (mints one) or already
-    // has one (validates against it) - BackupManager figures out which.
-    data class SubmitCode(
-        val host: BackupAuthHost, val cipherManager: CipherManager, val code: String
-    ) : BackupPageAction
+    // Before any account is linked this only stores the key on the device;
+    // afterwards (key re-entry) it re-validates against the linked account.
+    data class SubmitCode(val host: BackupAuthHost, val code: String) : BackupPageAction
 
-    // For the "Generate a new backup key" flow specifically: checks whether
-    // a vault already exists on Drive first, since a freshly random code
-    // can never legitimately match one - surfaces vaultOverwriteWarning
-    // instead of a confusing "wrong code" failure.
-    data class ConfirmGeneratedCode(val host: BackupAuthHost, val cipherManager: CipherManager) : BackupPageAction
-    data object DismissOverwriteWarning : BackupPageAction
-    data class ConfirmOverwriteVault(val host: BackupAuthHost, val cipherManager: CipherManager) : BackupPageAction
+    // "Generate a new key and connect": links the account with the generated
+    // key, which only succeeds when the account has no backup vault yet.
+    data class ConfirmGeneratedCode(val host: BackupAuthHost) : BackupPageAction
 
-    data class RevealStoredCode(val cipherManager: CipherManager) : BackupPageAction
+    data object RevealStoredCode : BackupPageAction
     data object DismissRevealedCode : BackupPageAction
     data class SyncNow(
         val host: BackupAuthHost, val cipherManager: CipherManager, val trigger: SyncTrigger
     ) : BackupPageAction
 
     data object LockKey : BackupPageAction
-    data class DisableBackup(val deleteCloudCopy: Boolean) : BackupPageAction
+    data object DisableBackup : BackupPageAction
     data class ResolveIssue(
         val secretId: String,
         val resolution: ConflictResolution,
@@ -72,6 +76,9 @@ sealed interface BackupPageAction {
 
     data class RetryAllFailed(val host: BackupAuthHost, val cipherManager: CipherManager) :
         BackupPageAction
+
+    data class PreviewConflict(val secretId: String, val cipherManager: CipherManager) : BackupPageAction
+    data object DismissConflictPreview : BackupPageAction
 
     data object DismissError : BackupPageAction
 }
@@ -110,19 +117,17 @@ class BackupViewModel(
             }
 
             BackupPageAction.DismissGeneratedCode -> _local.update {
-                it.copy(pendingGeneratedCode = null, vaultOverwriteWarning = false)
+                it.copy(pendingGeneratedCode = null)
             }
 
             is BackupPageAction.UpdateEnteredCode -> _local.update { it.copy(enteredCode = e.value) }
-            is BackupPageAction.SubmitCode -> submitCode(e.host, e.cipherManager, e.code)
-            is BackupPageAction.ConfirmGeneratedCode -> confirmGeneratedCode(e.host, e.cipherManager)
-            BackupPageAction.DismissOverwriteWarning -> _local.update { it.copy(vaultOverwriteWarning = false) }
-            is BackupPageAction.ConfirmOverwriteVault -> confirmOverwriteVault(e.host, e.cipherManager)
-            is BackupPageAction.RevealStoredCode -> revealStoredCode(e.cipherManager)
+            is BackupPageAction.SubmitCode -> submitCode(e.host, e.code)
+            is BackupPageAction.ConfirmGeneratedCode -> confirmGeneratedCode(e.host)
+            BackupPageAction.RevealStoredCode -> revealStoredCode()
             BackupPageAction.DismissRevealedCode -> _local.update { it.copy(revealedCode = null) }
             is BackupPageAction.SyncNow -> syncNow(e.host, e.cipherManager, e.trigger)
             BackupPageAction.LockKey -> backupManager.lockBackupKey()
-            is BackupPageAction.DisableBackup -> disableBackup(e.deleteCloudCopy)
+            BackupPageAction.DisableBackup -> disableBackup()
             is BackupPageAction.ResolveIssue -> resolveIssue(
                 e.secretId,
                 e.resolution,
@@ -131,16 +136,24 @@ class BackupViewModel(
             )
 
             is BackupPageAction.RetryAllFailed -> retryAllFailed(e.host, e.cipherManager)
+            is BackupPageAction.PreviewConflict -> previewConflict(e.secretId, e.cipherManager)
+            BackupPageAction.DismissConflictPreview -> _local.update { it.copy(conflictPreview = null) }
             BackupPageAction.DismissError -> _local.update { it.copy(lastActionFailed = false) }
         }
     }
 
     private inline fun withBusy(crossinline block: suspend () -> Boolean) {
         viewModelScope.launch {
-            _local.update { it.copy(isBusy = true, lastActionFailed = false) }
+            _local.update { it.copy(isBusy = true, lastActionFailed = false, failureReason = null) }
             val failed = !block()
             _local.update { it.copy(isBusy = false, lastActionFailed = failed) }
         }
+    }
+
+    private fun failureReasonOf(e: Throwable?): BackupFailureReason? = when (e) {
+        is WrongBackupPasswordException -> BackupFailureReason.WRONG_KEY
+        is VaultAlreadyExistsException -> BackupFailureReason.VAULT_ALREADY_EXISTS
+        else -> null
     }
 
     private fun linkAccount(host: BackupAuthHost) = withBusy {
@@ -150,72 +163,54 @@ class BackupViewModel(
             analytics.logEvent(AnalyticsEvent.BackupAccountLinked) {}
         }.onFailure { e ->
             Timber.e(e, "BackupViewModel: linkAccount failed")
+            _local.update { it.copy(failureReason = failureReasonOf(e)) }
         }
         result.isSuccess
     }
 
-    private fun submitCode(host: BackupAuthHost, cipherManager: CipherManager, code: String) =
+    private fun submitCode(host: BackupAuthHost, code: String) =
         withBusy {
             // Never log the code itself - only its length, to help spot
             // e.g. a stray whitespace/paste issue without logging the secret.
-            val normalized = code.trim()
-            Timber.d("BackupViewModel: submitCode called, length=%d", normalized.length)
-            val result = backupManager.enableBackup(host, cipherManager, normalized.toCharArray())
+            val normalized = code.trim().toCharArray()
+            Timber.d("BackupViewModel: submitCode called, length=%d", normalized.size)
+            val result = if (state.value.backupState == BackupState.NotConfigured) {
+                backupManager.saveBackupKey(normalized)
+            } else {
+                backupManager.unlockWithCode(host, normalized)
+            }
             if (result.isSuccess) {
                 Timber.d("BackupViewModel: submitCode succeeded")
-                analytics.logEvent(AnalyticsEvent.BackupEnabled) {}
                 _local.update { it.copy(enteredCode = "", pendingGeneratedCode = null) }
             } else {
                 Timber.e(result.exceptionOrNull(), "BackupViewModel: submitCode failed")
+                _local.update { it.copy(failureReason = failureReasonOf(result.exceptionOrNull())) }
             }
             result.isSuccess
         }
 
-    private fun confirmGeneratedCode(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
+    private fun confirmGeneratedCode(host: BackupAuthHost) = withBusy {
         val code = _local.value.pendingGeneratedCode
         if (code == null) {
             Timber.w("BackupViewModel: confirmGeneratedCode called with no pending code")
             return@withBusy false
         }
-        val exists = backupManager.hasExistingVault(host).getOrElse { e ->
-            Timber.e(e, "BackupViewModel: hasExistingVault failed")
-            return@withBusy false
-        }
-        if (exists) {
-            Timber.d("BackupViewModel: existing vault detected - asking to confirm overwrite")
-            _local.update { it.copy(vaultOverwriteWarning = true) }
-            return@withBusy true
-        }
-        val result = backupManager.enableBackup(host, cipherManager, code.toCharArray())
+        val result = backupManager.generateKeyAndLinkAccount(host, code.toCharArray())
         if (result.isSuccess) {
-            Timber.d("BackupViewModel: generated code accepted (fresh vault)")
+            Timber.d("BackupViewModel: generated key accepted (fresh vault)")
             analytics.logEvent(AnalyticsEvent.BackupEnabled) {}
-            _local.update { it.copy(pendingGeneratedCode = null) }
         } else {
-            Timber.e(result.exceptionOrNull(), "BackupViewModel: enableBackup with generated code failed")
+            Timber.e(result.exceptionOrNull(), "BackupViewModel: generateKeyAndLinkAccount failed")
+            _local.update { it.copy(failureReason = failureReasonOf(result.exceptionOrNull())) }
         }
+        // The key dialog closes either way: on failure the key was discarded
+        // and the user starts over (a stale generated key is never reused).
+        _local.update { it.copy(pendingGeneratedCode = null) }
         result.isSuccess
     }
 
-    private fun confirmOverwriteVault(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
-        val code = _local.value.pendingGeneratedCode
-        if (code == null) {
-            Timber.w("BackupViewModel: confirmOverwriteVault called with no pending code")
-            return@withBusy false
-        }
-        val result = backupManager.overwriteBackupVault(host, cipherManager, code.toCharArray())
-        if (result.isSuccess) {
-            Timber.d("BackupViewModel: overwriteBackupVault succeeded")
-            analytics.logEvent(AnalyticsEvent.BackupEnabled) {}
-            _local.update { it.copy(pendingGeneratedCode = null, vaultOverwriteWarning = false) }
-        } else {
-            Timber.e(result.exceptionOrNull(), "BackupViewModel: overwriteBackupVault failed")
-        }
-        result.isSuccess
-    }
-
-    private fun revealStoredCode(cipherManager: CipherManager) = withBusy {
-        val result = backupManager.revealStoredCode(cipherManager)
+    private fun revealStoredCode() = withBusy {
+        val result = backupManager.revealStoredCode()
         result.onSuccess { code ->
             Timber.d("BackupViewModel: revealStoredCode succeeded")
             _local.update { it.copy(revealedCode = String(code)) }
@@ -244,13 +239,13 @@ class BackupViewModel(
             true
         }
 
-    private fun disableBackup(deleteCloudCopy: Boolean) = withBusy {
-        val result = backupManager.disableBackup(deleteCloudCopy)
+    private fun disableBackup() = withBusy {
+        val result = backupManager.disableBackup()
         result.onSuccess {
-            Timber.d("BackupViewModel: disableBackup succeeded, deleteCloudCopy=%b", deleteCloudCopy)
+            Timber.d("BackupViewModel: disableBackup succeeded")
             analytics.logEvent(AnalyticsEvent.BackupDisabled) {}
         }.onFailure { e ->
-            Timber.e(e, "BackupViewModel: disableBackup failed, deleteCloudCopy=%b", deleteCloudCopy)
+            Timber.e(e, "BackupViewModel: disableBackup failed")
         }
         result.isSuccess
     }
@@ -267,8 +262,27 @@ class BackupViewModel(
             analytics.logEvent(AnalyticsEvent.BackupConflictResolved) {
                 param(AnalyticsParam.ConflictResolutionValue, resolution.name)
             }
+            _local.update { if (it.conflictPreview?.secretId == secretId) it.copy(conflictPreview = null) else it }
         } else {
             Timber.e(result.exceptionOrNull(), "BackupViewModel: resolveIssue failed, resolution=%s", resolution.name)
+        }
+        result.isSuccess
+    }
+
+    private fun previewConflict(secretId: String, cipherManager: CipherManager) = withBusy {
+        val result = backupManager.previewConflict(secretId, cipherManager)
+        result.onSuccess { preview: ConflictPreview ->
+            Timber.d("BackupViewModel: previewConflict succeeded, secretId=%s", secretId)
+            _local.update {
+                it.copy(
+                    conflictPreview = ConflictPreviewUi(
+                        secretId, preview.localTitle, String(preview.localBody), preview.remoteTitle,
+                        String(preview.remoteBody)
+                    )
+                )
+            }
+        }.onFailure { e ->
+            Timber.e(e, "BackupViewModel: previewConflict failed, secretId=%s", secretId)
         }
         result.isSuccess
     }

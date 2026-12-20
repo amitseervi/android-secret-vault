@@ -14,4 +14,6 @@ sealed class AppDestination(val route: String) {
     data object CloudBackup : AppDestination("cloud_backup")
 
     data object SyncIssues : AppDestination("sync_issues")
+
+    data object DeveloperOptions : AppDestination("developer_options")
 }

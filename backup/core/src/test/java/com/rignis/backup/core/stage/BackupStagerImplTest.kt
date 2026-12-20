@@ -1,7 +1,7 @@
 package com.rignis.backup.core.stage
 
-import com.rignis.backup.core.crypto.BackupCipher
-import com.rignis.backup.core.crypto.BackupEnvelope
+import com.rignis.crypto.core.AesGcmCipher
+import com.rignis.crypto.core.CipherEnvelope
 import com.rignis.backup.core.crypto.BackupKeyHolder
 import com.rignis.backup.core.crypto.SecretPayload
 import com.rignis.backup.core.testing.FakeSyncDataStore
@@ -48,7 +48,7 @@ class BackupStagerImplTest {
         assertEquals(epoch, blob!!.keyEpoch)
         assertEquals(syncDataStore.stagedBlob("id1"), blob)
 
-        val cipher = BackupCipher(BackupCipher.keyFrom(rawKey))
+        val cipher = AesGcmCipher(AesGcmCipher.keyFrom(rawKey))
         val opened = cipher.open("id1", 3, blob.iv, blob.cipherText)
         val payload = SecretPayload.unpack(opened)
         assertEquals("Wi-Fi", payload.title)
@@ -60,7 +60,7 @@ class BackupStagerImplTest {
         val rawKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
         keyHolder.unlock(rawKey, epoch)
         syncDataStore.putSecret(SecretSyncRef("id1", "title", 2, 100, null, null))
-        val sealed = BackupCipher(BackupCipher.keyFrom(rawKey)).seal("id1", 2, SecretPayload.pack("title", "old".toByteArray()))
+        val sealed = AesGcmCipher(AesGcmCipher.keyFrom(rawKey)).seal("id1", 2, SecretPayload.pack("title", "old".toByteArray()))
         val existingBlob = StagedBackupBlob("id1", 2, sealed.cipherText, sealed.iv, epoch)
         syncDataStore.stageBlob(existingBlob)
 
@@ -110,7 +110,7 @@ class BackupStagerImplTest {
         syncDataStore.putSecret(SecretSyncRef("id1", "title1", 2, 100, 100, null))
         syncDataStore.putSecret(SecretSyncRef("id2", "title2", 5, 200, 200, null))
         // id2 already staged at its current tombstone version - must be left alone.
-        val sealed = BackupCipher(BackupCipher.keyFrom(rawKey)).seal("id2", 5, SecretPayload.pack("", ByteArray(0)))
+        val sealed = AesGcmCipher(AesGcmCipher.keyFrom(rawKey)).seal("id2", 5, SecretPayload.pack("", ByteArray(0)))
         syncDataStore.stageBlob(StagedBackupBlob("id2", 5, sealed.cipherText, sealed.iv, epoch))
 
         stager.stageAllPendingTombstones()
@@ -118,20 +118,20 @@ class BackupStagerImplTest {
         val blob1 = syncDataStore.stagedBlob("id1")
         assertTrue(blob1 != null)
         assertEquals(2L, blob1!!.version)
-        val cipher = BackupCipher(BackupCipher.keyFrom(rawKey))
+        val cipher = AesGcmCipher(AesGcmCipher.keyFrom(rawKey))
         val payload = SecretPayload.unpack(cipher.open("id1", 2, blob1.iv, blob1.cipherText))
         assertEquals("", payload.title)
         assertEquals(0, payload.body.size)
     }
 
     @Test
-    fun sealedTombstoneEnvelope_roundTripsThroughBackupEnvelope() = runTest {
+    fun sealedTombstoneEnvelope_roundTripsThroughCipherEnvelope() = runTest {
         val rawKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
         keyHolder.unlock(rawKey, epoch)
         val blob = stager.stageFor("id1", 1, "", ByteArray(0))!!
 
-        val envelope = BackupEnvelope.pack(blob.iv, blob.cipherText)
-        val unpacked = BackupEnvelope.unpack(envelope)
+        val envelope = CipherEnvelope.pack(blob.iv, blob.cipherText)
+        val unpacked = CipherEnvelope.unpack(envelope)
 
         assertEquals(blob.iv.toList(), unpacked.iv.toList())
         assertEquals(blob.cipherText.toList(), unpacked.cipherTextWithTag.toList())

@@ -1,7 +1,5 @@
 package com.rignis.backup.core.code
 
-import com.rignis.auth.domain.CanAuthenticate
-import com.rignis.auth.domain.CipherManager
 import com.rignis.auth.domain.EncryptedData
 import com.rignis.backup.core.testing.FakeSyncDataStore
 import com.rignis.store.api.BackupSettings
@@ -14,40 +12,38 @@ import org.junit.Test
 
 // A reversible stand-in for the real Keystore cipher: XORs with a fixed
 // pad, so encrypt/decrypt genuinely round-trip without touching Android's
-// BiometricPrompt/Keystore (which can't run in a plain JVM unit test).
-// canFail lets a test simulate a cancelled biometric prompt.
-private class FakeCipherManager : CipherManager {
+// Keystore (which can't run in a plain JVM unit test). canFail lets a test
+// simulate the dedicated backup-code key becoming unreadable.
+private class FakeBackupCodeCipher {
     var canFail = false
     private val pad = byteArrayOf(0x5A)
 
-    override suspend fun encryptData(data: ByteArray): EncryptedData =
+    fun encrypt(data: ByteArray): EncryptedData =
         EncryptedData(data.map { (it.toInt() xor pad[0].toInt()).toByte() }.toByteArray(), byteArrayOf(1))
 
-    override suspend fun decryptData(body: ByteArray, iv: ByteArray): Result<ByteArray> {
-        if (canFail) return Result.failure(IllegalStateException("biometric cancelled"))
-        return Result.success(body.map { (it.toInt() xor pad[0].toInt()).toByte() }.toByteArray())
+    fun decrypt(body: ByteArray, @Suppress("UNUSED_PARAMETER") iv: ByteArray): ByteArray {
+        if (canFail) throw IllegalStateException("backup code key unreadable")
+        return body.map { (it.toInt() xor pad[0].toInt()).toByte() }.toByteArray()
     }
-
-    override suspend fun canAuthenticate(): CanAuthenticate = CanAuthenticate.YES
 }
 
 class BackupCodeStoreTest {
 
     private lateinit var syncDataStore: FakeSyncDataStore
-    private lateinit var cipherManager: FakeCipherManager
+    private lateinit var cipher: FakeBackupCodeCipher
     private lateinit var codeStore: BackupCodeStore
 
     @Before
     fun setUp() {
         syncDataStore = FakeSyncDataStore()
-        cipherManager = FakeCipherManager()
-        codeStore = BackupCodeStore(syncDataStore)
+        cipher = FakeBackupCodeCipher()
+        codeStore = BackupCodeStore(syncDataStore, encrypt = cipher::encrypt, decrypt = cipher::decrypt)
         syncDataStore.backupSettingsValue = BackupSettings("user@example.com", null, null, null)
     }
 
     @Test
     fun retrieve_noStoredCode_failsWithNoStoredBackupCodeException() = runTest {
-        val error = codeStore.retrieve(cipherManager).exceptionOrNull()
+        val error = codeStore.retrieve().exceptionOrNull()
 
         assertTrue(error is NoStoredBackupCodeException)
     }
@@ -56,25 +52,25 @@ class BackupCodeStoreTest {
     fun storeThenRetrieve_roundTripsTheExactCode() = runTest {
         val code = "ABCD-EFGH-JKMN-PQRS".toCharArray()
 
-        codeStore.store(cipherManager, code)
-        val retrieved = codeStore.retrieve(cipherManager).getOrThrow()
+        codeStore.store(code)
+        val retrieved = codeStore.retrieve().getOrThrow()
 
         assertEquals(String(code), String(retrieved))
     }
 
     @Test
-    fun retrieve_whenCipherManagerFails_propagatesFailure() = runTest {
-        codeStore.store(cipherManager, "ABCD-EFGH-JKMN-PQRS".toCharArray())
-        cipherManager.canFail = true
+    fun retrieve_whenCipherFails_propagatesFailure() = runTest {
+        codeStore.store("ABCD-EFGH-JKMN-PQRS".toCharArray())
+        cipher.canFail = true
 
-        val error = codeStore.retrieve(cipherManager).exceptionOrNull()
+        val error = codeStore.retrieve().exceptionOrNull()
 
         assertTrue(error is IllegalStateException)
     }
 
     @Test
     fun clear_removesStoredCodeButKeepsRestOfSettings() = runTest {
-        codeStore.store(cipherManager, "ABCD-EFGH-JKMN-PQRS".toCharArray())
+        codeStore.store("ABCD-EFGH-JKMN-PQRS".toCharArray())
 
         codeStore.clear()
 
@@ -84,11 +80,21 @@ class BackupCodeStoreTest {
 
     @Test
     fun store_calledTwice_overwritesRatherThanKeepingBoth() = runTest {
-        codeStore.store(cipherManager, "AAAA-AAAA-AAAA-AAAA".toCharArray())
-        codeStore.store(cipherManager, "BBBB-BBBB-BBBB-BBBB".toCharArray())
+        codeStore.store("AAAA-AAAA-AAAA-AAAA".toCharArray())
+        codeStore.store("BBBB-BBBB-BBBB-BBBB".toCharArray())
 
-        val retrieved = codeStore.retrieve(cipherManager).getOrThrow()
+        val retrieved = codeStore.retrieve().getOrThrow()
 
         assertEquals("BBBB-BBBB-BBBB-BBBB", String(retrieved))
+    }
+
+    @Test
+    fun store_beforeAnyAccountIsLinked_keepsKeyWithoutAnAccount() = runTest {
+        syncDataStore.backupSettingsValue = null
+
+        codeStore.store("ABCD-EFGH-JKMN-PQRS".toCharArray())
+
+        assertNull(syncDataStore.backupSettingsValue?.accountEmail)
+        assertEquals("ABCD-EFGH-JKMN-PQRS", String(codeStore.retrieve().getOrThrow()))
     }
 }

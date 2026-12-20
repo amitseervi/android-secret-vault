@@ -1,5 +1,6 @@
 package com.rignis.backup.core.crypto
 
+import com.rignis.crypto.core.AesGcmCipher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Arrays
@@ -32,8 +33,8 @@ class BackupKeyHolder {
         _available.value = false
     }
 
-    fun cipherOrNull(): BackupCipher? {
+    fun cipherOrNull(): AesGcmCipher? {
         val key = rawKey ?: return null
-        return BackupCipher(BackupCipher.keyFrom(key))
+        return AesGcmCipher(AesGcmCipher.keyFrom(key))
     }
 }

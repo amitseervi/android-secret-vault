@@ -1,6 +1,6 @@
 package com.rignis.backup.core.meta
 
-import com.rignis.backup.core.crypto.KdfParams
+import com.rignis.crypto.core.KdfParams
 
 // Everything a brand-new device needs to validate a re-entered backup
 // password and derive the same key, without ever touching real secret

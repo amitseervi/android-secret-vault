@@ -130,10 +130,12 @@ class SyncDataStoreImpl(
             }
         }
 
-    override suspend fun bumpVersionForOverride(secretId: String, newVersion: Long): SecretSyncRef =
+    override suspend fun bumpVersionForOverride(
+        secretId: String, newVersion: Long, supersedesRemoteVersion: Long
+    ): SecretSyncRef =
         withContext(executorFactory.backgroundDispatcher) {
             val now = System.currentTimeMillis()
-            secretDao.bumpVersionForOverride(secretId, newVersion, now)
+            secretDao.bumpVersionForOverride(secretId, newVersion, now, supersedesRemoteVersion)
             val updated = secretDao.getRawById(secretId) ?: error("Secret $secretId vanished during override")
             SecretSyncRef(
                 updated.id, updated.title, updated.version, updated.updatedAt, updated.deletedAt,
@@ -173,6 +175,10 @@ class SyncDataStoreImpl(
         syncDao.clearParkedRemote(secretId)
     }
 
+    override suspend fun dismissIssue(secretId: String) = withContext(executorFactory.backgroundDispatcher) {
+        syncDao.clearItemState(secretId)
+    }
+
     override suspend fun markSynced(secretId: String, version: Long, remoteFileId: String) =
         withContext(executorFactory.backgroundDispatcher) {
             db.withTransaction {
@@ -202,14 +208,14 @@ class SyncDataStoreImpl(
         )
     }
 
-    override suspend fun recordFailure(secretId: String, kind: SyncFailureKind, detail: String?) =
+    override suspend fun recordFailure(secretId: String, kind: SyncFailureKind, detail: String?, remoteFileId: String?) =
         withContext(executorFactory.backgroundDispatcher) {
             val existing = syncDao.getItemState(secretId)
             val local = secretDao.getRawById(secretId)
             syncDao.upsertItemState(
                 SyncItemState(
                     secretId = secretId,
-                    remoteFileId = existing?.remoteFileId,
+                    remoteFileId = remoteFileId ?: existing?.remoteFileId,
                     remoteVersion = existing?.remoteVersion,
                     remoteUpdatedAt = existing?.remoteUpdatedAt,
                     remoteDeleted = existing?.remoteDeleted ?: false,
@@ -264,9 +270,11 @@ class SyncDataStoreImpl(
     }
 
     override suspend fun backupSettings(): BackupSettings? = withContext(executorFactory.backgroundDispatcher) {
-        val email = settingDao.getUserSettingOnce(UserSettingKey.BACKUP_ACCOUNT_EMAIL)?.value ?: return@withContext null
+        val email = settingDao.getUserSettingOnce(UserSettingKey.BACKUP_ACCOUNT_EMAIL)?.value
         val cipherHex = settingDao.getUserSettingOnce(UserSettingKey.BACKUP_CODE_CIPHERTEXT)?.value
         val ivHex = settingDao.getUserSettingOnce(UserSettingKey.BACKUP_CODE_IV)?.value
+        // Neither a linked account nor a stored key means backup isn't set up at all.
+        if (email == null && (cipherHex == null || ivHex == null)) return@withContext null
         BackupSettings(
             accountEmail = email,
             keyEpoch = settingDao.getUserSettingOnce(UserSettingKey.BACKUP_KEY_EPOCH)?.value,
@@ -275,16 +283,30 @@ class SyncDataStoreImpl(
                 StoredBackupCode(cipherHex.fromHex(), ivHex.fromHex())
             } else {
                 null
-            }
+            },
+            alias = settingDao.getUserSettingOnce(UserSettingKey.BACKUP_ALIAS)?.value
         )
     }
 
     override suspend fun saveBackupSettings(settings: BackupSettings) =
         withContext(executorFactory.backgroundDispatcher) {
-            settingDao.insert(UserSetting(UserSettingKey.BACKUP_ACCOUNT_EMAIL, settings.accountEmail))
-            settings.keyEpoch?.let { settingDao.insert(UserSetting(UserSettingKey.BACKUP_KEY_EPOCH, it)) }
-            settings.lastSyncAt?.let {
-                settingDao.insert(UserSetting(UserSettingKey.BACKUP_LAST_SYNC_AT, it.toString()))
+            val email = settings.accountEmail
+            if (email != null) {
+                settingDao.insert(UserSetting(UserSettingKey.BACKUP_ACCOUNT_EMAIL, email))
+            } else {
+                settingDao.delete(UserSettingKey.BACKUP_ACCOUNT_EMAIL)
+            }
+            val epoch = settings.keyEpoch
+            if (epoch != null) {
+                settingDao.insert(UserSetting(UserSettingKey.BACKUP_KEY_EPOCH, epoch))
+            } else {
+                settingDao.delete(UserSettingKey.BACKUP_KEY_EPOCH)
+            }
+            val lastSyncAt = settings.lastSyncAt
+            if (lastSyncAt != null) {
+                settingDao.insert(UserSetting(UserSettingKey.BACKUP_LAST_SYNC_AT, lastSyncAt.toString()))
+            } else {
+                settingDao.delete(UserSettingKey.BACKUP_LAST_SYNC_AT)
             }
             val code = settings.storedCode
             if (code != null) {
@@ -293,6 +315,12 @@ class SyncDataStoreImpl(
             } else {
                 settingDao.delete(UserSettingKey.BACKUP_CODE_CIPHERTEXT)
                 settingDao.delete(UserSettingKey.BACKUP_CODE_IV)
+            }
+            val alias = settings.alias
+            if (alias != null) {
+                settingDao.insert(UserSetting(UserSettingKey.BACKUP_ALIAS, alias))
+            } else {
+                settingDao.delete(UserSettingKey.BACKUP_ALIAS)
             }
             Unit
         }
@@ -307,6 +335,7 @@ class SyncDataStoreImpl(
         settingDao.delete(UserSettingKey.BACKUP_LAST_SYNC_AT)
         settingDao.delete(UserSettingKey.BACKUP_CODE_CIPHERTEXT)
         settingDao.delete(UserSettingKey.BACKUP_CODE_IV)
+        settingDao.delete(UserSettingKey.BACKUP_ALIAS)
     }
 
     private fun syncedState(
@@ -339,6 +368,7 @@ class SyncDataStoreImpl(
         failureKind = failureKind?.let { SyncFailureKind.valueOf(it) },
         failureDetail = failureDetail,
         attemptCount = attemptCount,
-        lastAttemptAt = lastAttemptAt
+        lastAttemptAt = lastAttemptAt,
+        remoteFileId = remoteFileId
     )
 }

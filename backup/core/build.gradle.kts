@@ -62,16 +62,18 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
+    implementation(libs.timber.logging)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.work.testing)
 
     implementation(project(":backup:api"))
     implementation(project(":store:api"))
     implementation(project(":auth:domain"))
     implementation(project(":common"))
-
-    implementation(libs.argon2kt)
+    implementation(project(":crypto:core"))
+    implementation(libs.androidx.work.runtime.ktx)
 
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)

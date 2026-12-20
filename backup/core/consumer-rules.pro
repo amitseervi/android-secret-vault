@@ -1,6 +1,3 @@
-# argon2kt is JNI-backed - keep its bindings intact under R8 in any app that
-# consumes this module and minifies its release build.
--keep class com.lambdapioneer.argon2kt.** { *; }
--keepclasseswithmembernames class com.lambdapioneer.argon2kt.** {
-    native <methods>;
-}
+# argon2kt's keep rules now live in crypto:core (which backup:core depends
+# on) and propagate transitively via its own consumer-rules.pro - nothing
+# needed here anymore.

@@ -1,8 +1,10 @@
 package com.rignis.mysecrets.di
 
+import com.rignis.store.api.AppLockSettingsStore
 import com.rignis.store.api.DataStore
 import com.rignis.store.api.SettingsRepository
 import com.rignis.store.api.SyncDataStore
+import com.rignis.store.core.AppLockSettingsStoreImpl
 import com.rignis.store.core.DataStoreFactory
 import com.rignis.store.core.DataStoreImpl
 import com.rignis.store.core.SettingsRepositoryImpl
@@ -16,4 +18,5 @@ val storeModule = module {
     singleOf(::DataStoreImpl) bind DataStore::class
     singleOf(::SettingsRepositoryImpl) bind SettingsRepository::class
     singleOf(::SyncDataStoreImpl) bind SyncDataStore::class
+    singleOf(::AppLockSettingsStoreImpl) bind AppLockSettingsStore::class
 }

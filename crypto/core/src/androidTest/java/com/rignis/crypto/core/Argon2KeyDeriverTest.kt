@@ -1,4 +1,4 @@
-package com.rignis.backup.core.crypto
+package com.rignis.crypto.core
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 // argon2kt is JNI-backed and cannot load its native library in a plain JVM
 // unit test - this needs a real device/emulator.
 @RunWith(AndroidJUnit4::class)
-class BackupKeyDeriverTest {
+class Argon2KeyDeriverTest {
 
     // Small params so this test doesn't take forever on every run - the
     // real default (KdfParams()) is exercised implicitly wherever a test
@@ -21,7 +21,7 @@ class BackupKeyDeriverTest {
 
     @Test
     fun derive_isDeterministicForSamePasswordSaltAndParams() {
-        val deriver = BackupKeyDeriver()
+        val deriver = Argon2KeyDeriver()
         val password = "correct horse battery staple".toCharArray()
 
         val first = deriver.derive(password.copyOf(), fastParams)
@@ -33,7 +33,7 @@ class BackupKeyDeriverTest {
 
     @Test
     fun derive_producesDifferentKeysForDifferentPasswords() {
-        val deriver = BackupKeyDeriver()
+        val deriver = Argon2KeyDeriver()
 
         val a = deriver.derive("password A".toCharArray(), fastParams)
         val b = deriver.derive("password B".toCharArray(), fastParams)
@@ -43,7 +43,7 @@ class BackupKeyDeriverTest {
 
     @Test
     fun derive_producesDifferentKeysForDifferentSalts() {
-        val deriver = BackupKeyDeriver()
+        val deriver = Argon2KeyDeriver()
         val password = "same password".toCharArray()
 
         val a = deriver.derive(password.copyOf(), fastParams)
@@ -54,7 +54,7 @@ class BackupKeyDeriverTest {
 
     @Test
     fun newSalt_producesDifferentValuesEachTime() {
-        val deriver = BackupKeyDeriver()
+        val deriver = Argon2KeyDeriver()
 
         val a = deriver.newSalt()
         val b = deriver.newSalt()
@@ -63,10 +63,10 @@ class BackupKeyDeriverTest {
     }
 
     @Test
-    fun derivedKey_isUsableWithBackupCipher() {
-        val deriver = BackupKeyDeriver()
+    fun derivedKey_isUsableWithAesGcmCipher() {
+        val deriver = Argon2KeyDeriver()
         val derived = deriver.derive("hunter2-master-password".toCharArray(), fastParams)
-        val cipher = BackupCipher(BackupCipher.keyFrom(derived.keyBytes))
+        val cipher = AesGcmCipher(AesGcmCipher.keyFrom(derived.keyBytes))
 
         val sealed = cipher.seal("secret-1", 1L, "plaintext".toByteArray())
         val opened = cipher.open("secret-1", 1L, sealed.iv, sealed.cipherText)

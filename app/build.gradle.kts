@@ -14,6 +14,11 @@ android {
     namespace = "com.rignis.mysecrets"
     compileSdk = 36
 
+    // OnePlus installs to the guest user otherwise; target the owner user.
+    installation {
+        installOptions += listOf("--user", "0")
+    }
+
     defaultConfig {
         applicationId = "com.rignis.mysecrets"
         minSdk = 24
@@ -76,6 +81,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.work.runtime.ktx)
 
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.core)

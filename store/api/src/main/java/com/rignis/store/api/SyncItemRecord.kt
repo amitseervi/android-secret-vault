@@ -16,5 +16,6 @@ data class SyncItemRecord(
     val failureKind: SyncFailureKind?,
     val failureDetail: String?,
     val attemptCount: Int,
-    val lastAttemptAt: Long
+    val lastAttemptAt: Long,
+    val remoteFileId: String? = null
 )

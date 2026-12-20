@@ -3,8 +3,8 @@ package com.rignis.backup.core.sync
 import com.rignis.auth.domain.CanAuthenticate
 import com.rignis.auth.domain.CipherManager
 import com.rignis.auth.domain.EncryptedData
-import com.rignis.backup.core.crypto.BackupCipher
-import com.rignis.backup.core.crypto.BackupEnvelope
+import com.rignis.crypto.core.AesGcmCipher
+import com.rignis.crypto.core.CipherEnvelope
 import com.rignis.backup.core.crypto.BackupKeyHolder
 import com.rignis.backup.core.crypto.SecretPayload
 import com.rignis.backup.core.testing.FakeDriveClient
@@ -34,7 +34,7 @@ class SyncEngineTest {
     private lateinit var driveClient: FakeDriveClient
     private lateinit var syncDataStore: FakeSyncDataStore
     private lateinit var keyHolder: BackupKeyHolder
-    private lateinit var cipher: BackupCipher
+    private lateinit var cipher: AesGcmCipher
     private lateinit var engine: SyncEngine
     private val cipherManager = FakeCipherManager()
     private val epoch = "epoch-1"
@@ -46,13 +46,13 @@ class SyncEngineTest {
         keyHolder = BackupKeyHolder()
         val rawKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
         keyHolder.unlock(rawKey, epoch)
-        cipher = BackupCipher(BackupCipher.keyFrom(rawKey))
+        cipher = AesGcmCipher(AesGcmCipher.keyFrom(rawKey))
         engine = SyncEngine(driveClient, syncDataStore, keyHolder)
     }
 
     private fun remoteEnvelopeFor(secretId: String, version: Long, title: String, body: ByteArray): ByteArray {
         val sealed = cipher.seal(secretId, version, SecretPayload.pack(title, body))
-        return BackupEnvelope.pack(sealed.iv, sealed.cipherText)
+        return CipherEnvelope.pack(sealed.iv, sealed.cipherText)
     }
 
     @Test
@@ -206,5 +206,90 @@ class SyncEngineTest {
         assertEquals(1, outcome.pulled)
         assertTrue(syncDataStore.secrets["id1"]?.isDeleted == true)
         assertEquals(2L, syncDataStore.secrets["id1"]?.version)
+    }
+
+    @Test
+    fun run_remoteFileTaggedWithDifferentAlias_isIgnored() = runTest {
+        // A file written by a different vault/alias on the same Drive
+        // account must never surface as "remote" for this one - no pull,
+        // no failure, nothing.
+        val content = remoteEnvelopeFor("id1", 1, "Wi-Fi", "secret-body".toByteArray())
+        driveClient.seedFile(
+            "id1.bin", mapOf("secretId" to "id1", "version" to "1", "deleted" to "false", "alias" to "work"), content
+        )
+
+        val outcome = engine.run("token", cipherManager, alias = "default")
+
+        assertEquals(SyncOutcome(0, 0, 0, 0, 0), outcome)
+        assertNull(syncDataStore.secrets["id1"])
+    }
+
+    @Test
+    fun run_remoteFileTaggedWithNoAlias_isTreatedAsDefault() = runTest {
+        // Legacy files predate the "alias" appProperty entirely - they must
+        // keep working for whichever vault is DEFAULT_VAULT_ALIAS.
+        val content = remoteEnvelopeFor("id1", 1, "Wi-Fi", "secret-body".toByteArray())
+        driveClient.seedFile("id1.bin", mapOf("secretId" to "id1", "version" to "1", "deleted" to "false"), content)
+
+        val outcome = engine.run("token", cipherManager, alias = "default")
+
+        assertEquals(1, outcome.pulled)
+    }
+
+    @Test
+    fun run_pushedFile_isTaggedWithTheActiveAlias() = runTest {
+        syncDataStore.putSecret(SecretSyncRef("id1", "Wi-Fi", 1, 100, null, null))
+        val sealed = cipher.seal("id1", 1, SecretPayload.pack("Wi-Fi", "secret".toByteArray()))
+        syncDataStore.stageBlob(StagedBackupBlob("id1", 1, sealed.cipherText, sealed.iv, epoch))
+
+        engine.run("token", cipherManager, alias = "work")
+
+        val fileId = driveClient.listAppDataFiles("token").getOrThrow().single().fileId
+        assertEquals("work", driveClient.propertiesOf(fileId)?.get("alias"))
+    }
+
+    @Test
+    fun run_afterConflictOverrideBumpsPastRemote_pushesInsteadOfReConflicting() = runTest {
+        // Mirrors exactly what BackupManagerImpl.resolveIssue(ACCEPT_LOCAL)
+        // does: bump the local version past remote's AND advance
+        // lastSyncedVersion to the remote version being superseded. Without
+        // that second part, this secret would look "changed on both sides"
+        // again and get re-parked as a brand new conflict forever - see
+        // SecretStoreDao.bumpVersionForOverride's doc comment.
+        syncDataStore.putSecret(SecretSyncRef("id1", "title", 3, 100, null, 1))
+        val remoteContent = remoteEnvelopeFor("id1", 2, "Remote title", "remote-body".toByteArray())
+        driveClient.seedFile("id1.bin", mapOf("secretId" to "id1", "version" to "2", "deleted" to "false"), remoteContent)
+        // First pass: a genuine conflict (local=3, remote=2, lastSynced=1).
+        val firstPass = engine.run("token", cipherManager)
+        assertEquals(1, firstPass.conflicts)
+
+        // Resolution: bump past remote (2) and mark remote(2) as accounted for.
+        syncDataStore.bumpVersionForOverride("id1", newVersion = 3, supersedesRemoteVersion = 2)
+        val sealed = cipher.seal("id1", 3, SecretPayload.pack("title", "local-body".toByteArray()))
+        syncDataStore.stageBlob(StagedBackupBlob("id1", 3, sealed.cipherText, sealed.iv, epoch))
+
+        val outcome = engine.run("token", cipherManager)
+
+        assertEquals(1, outcome.pushed)
+        assertEquals(0, outcome.conflicts)
+        assertEquals(3L, syncDataStore.secrets["id1"]?.lastSyncedVersion)
+    }
+
+    @Test
+    fun run_twoAliasesOnSameAccount_doNotCollideOnTheSameSecretId() = runTest {
+        // Same local secretId pushed under two different aliases must
+        // produce two independent remote files, not overwrite each other.
+        syncDataStore.putSecret(SecretSyncRef("id1", "title", 1, 100, null, null))
+        val sealed = cipher.seal("id1", 1, SecretPayload.pack("title", "default-body".toByteArray()))
+        syncDataStore.stageBlob(StagedBackupBlob("id1", 1, sealed.cipherText, sealed.iv, epoch))
+        engine.run("token", cipherManager, alias = "default")
+
+        syncDataStore.stagedBlobs.clear()
+        syncDataStore.secrets["id1"] = syncDataStore.secrets.getValue("id1").copy(lastSyncedVersion = null, version = 1)
+        val sealed2 = cipher.seal("id1", 1, SecretPayload.pack("title", "work-body".toByteArray()))
+        syncDataStore.stageBlob(StagedBackupBlob("id1", 1, sealed2.cipherText, sealed2.iv, epoch))
+        engine.run("token", cipherManager, alias = "work")
+
+        assertEquals(2, driveClient.listAppDataFiles("token").getOrThrow().size)
     }
 }

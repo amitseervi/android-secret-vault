@@ -2,8 +2,12 @@ package com.rignis.auth.data
 
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.rignis.auth.domain.AppLockManager
+import com.rignis.auth.domain.LockMethod
 import com.rignis.common.ExecutorFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +23,18 @@ private class ImmediateExecutorFactory : ExecutorFactory {
     override val backgroundDispatcher = Dispatchers.Unconfined
 }
 
+// This test exercises the Keystore/biometric path specifically - no PIN
+// lock configured, matching "no PIN set up" being the untouched default.
+private class NoLockConfiguredAppLockManager : AppLockManager {
+    override val isSessionUnlocked: StateFlow<Boolean> = MutableStateFlow(false)
+    override suspend fun isLockConfigured(): Boolean = false
+    override suspend fun currentLockMethod(): LockMethod? = null
+    override suspend fun setupBiometricLock(): Result<Unit> = Result.success(Unit)
+    override suspend fun setupPinLock(pin: CharArray, method: LockMethod): Result<Unit> = Result.success(Unit)
+    override suspend fun unlockWithPin(pin: CharArray): Result<Unit> = Result.success(Unit)
+    override fun lockSession() = Unit
+}
+
 // CipherManagerImpl's debug build path (BuildConfig.DEBUG) skips the
 // Android Keystore biometric requirement entirely, so encrypt/decrypt can be
 // exercised end-to-end here without a fingerprint - this is the primary
@@ -29,7 +45,10 @@ class CipherManagerImplTest {
     private fun withCipherManager(block: suspend (CipherManagerImpl) -> Unit) {
         ActivityScenario.launch(TestFragmentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val cipherManager = CipherManagerImpl(ImmediateExecutorFactory(), activity)
+                val cipherManager = CipherManagerImpl(
+                    ImmediateExecutorFactory(), activity, NoLockConfiguredAppLockManager(), DekHolder(),
+                    KeystoreEncryptor()
+                )
                 runBlocking { block(cipherManager) }
             }
         }

@@ -14,13 +14,16 @@ import com.rignis.core.ui.routes.about.AboutRoute
 import com.rignis.core.ui.routes.backup.CloudBackupRoute
 import com.rignis.core.ui.routes.backup.SyncIssuesRoute
 import com.rignis.core.ui.routes.detail.DetailRoute
+import com.rignis.core.ui.routes.devoptions.DeveloperOptionsRoute
 import com.rignis.core.ui.routes.home.HomeRoute
 import com.rignis.core.ui.routes.home.HomeScreenDrawer
 import com.rignis.core.ui.routes.settings.SettingsRoute
 import com.rignis.core.ui.viewmodels.backup.BackupViewModel
 import com.rignis.core.ui.viewmodels.detail.DetailViewModel
+import com.rignis.core.ui.viewmodels.devoptions.DeveloperOptionsViewModel
 import com.rignis.core.ui.viewmodels.home.HomeViewModel
 import com.rignis.core.ui.viewmodels.settings.SettingsViewModel
+import com.rignis.mysecrets.BuildConfig
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -84,7 +87,14 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 navController.navigateUp()
             }, koinInject(), onNavigateToCloudBackup = {
                 navController.navigate(AppDestination.CloudBackup.route)
+            }, isDebugBuild = BuildConfig.DEBUG, onNavigateToDeveloperOptions = {
+                navController.navigate(AppDestination.DeveloperOptions.route)
             })
+        }
+
+        composable(AppDestination.DeveloperOptions.route) {
+            val developerOptionsViewModel: DeveloperOptionsViewModel = koinViewModel()
+            DeveloperOptionsRoute(developerOptionsViewModel, onBack = { navController.navigateUp() })
         }
 
         composable(AppDestination.CloudBackup.route) {

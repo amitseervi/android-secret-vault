@@ -3,6 +3,10 @@ package com.rignis.backup.api
 sealed interface BackupState {
     data object NotConfigured : BackupState
 
+    // A backup key is stored on this device, but no Google account is linked
+    // yet - linking verifies the key against (or creates) the account's vault.
+    data object NeedsAccount : BackupState
+
     // Account linked, but the Argon2-derived key isn't in memory this
     // session (app restart, or explicitly locked) - and either there's no
     // on-device stored code yet, or syncNow hasn't tried auto-unlocking yet.

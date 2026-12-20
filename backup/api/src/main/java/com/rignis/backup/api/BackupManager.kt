@@ -4,6 +4,11 @@ import com.rignis.auth.domain.CipherManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+// Alias used by every caller that doesn't yet offer an alias picker (today's
+// Settings-driven backup UI) - keeps one Google account = one vault the
+// de facto behavior until onboarding's alias picker is built.
+const val DEFAULT_VAULT_ALIAS = "default"
+
 interface BackupManager {
     val backupState: StateFlow<BackupState>
     val syncStatus: StateFlow<SyncStatus>
@@ -16,49 +21,50 @@ interface BackupManager {
     // pre-restore default before the real state is known.
     suspend fun refreshState()
 
-    suspend fun linkAccount(host: BackupAuthHost): Result<String>
+    // Step 1: stores the backup key on this device, under its own dedicated
+    // non-biometric Keystore key (see KeystoreBackupCodeCipher in
+    // backup:core) - never the per-secret CipherManager - before any Google
+    // account exists. Only allowed while no account is linked.
+    suspend fun saveBackupKey(code: CharArray): Result<Unit>
 
     // Generates a fresh XXXX-XXXX-XXXX-XXXX backup key. Pure/non-suspend -
     // the caller is responsible for showing it to the user before it's used,
     // since this is the user's only copy until they transcribe it themselves.
     fun generateBackupCode(): String
 
-    // First-time setup (mints a new vault) or entering a previously-generated
-    // code when linking a second device (validates against the existing
-    // vault instead) - enableBackup figures out which via Drive's vault meta.
-    // Either way, [code] is also stored on-device (Keystore + biometric) so
-    // routine syncs never need it retyped.
-    suspend fun enableBackup(host: BackupAuthHost, cipherManager: CipherManager, code: CharArray): Result<Unit>
+    // Step 2: signs in to Google and checks the stored backup key against the
+    // named vault's meta file on Drive - a missing file is created from the
+    // key, an existing one must verify. On any failure nothing is linked and
+    // the stored key is kept. Never deletes anything on Drive.
+    suspend fun linkAccount(host: BackupAuthHost, alias: String = DEFAULT_VAULT_ALIAS): Result<String>
 
-    // Cheap existence check against Drive's vault meta - the UI calls this
-    // before minting a fresh code, so it can warn "this overwrites your
-    // existing backup" instead of enableBackup silently trying (and failing)
-    // to validate a brand-new random code against whatever's already there.
-    suspend fun hasExistingVault(host: BackupAuthHost): Result<Boolean>
+    // Generate-and-connect: stores [code] and links the account, but only if
+    // the named alias has no vault meta file yet (fails with
+    // VaultAlreadyExistsException otherwise - an existing vault is never
+    // replaced). On failure the key stored for this attempt is discarded.
+    suspend fun generateKeyAndLinkAccount(
+        host: BackupAuthHost, code: CharArray, alias: String = DEFAULT_VAULT_ALIAS
+    ): Result<String>
 
-    // Discards whatever vault currently exists on this Drive account
-    // (deletes every appDataFolder file, not just the vault meta - so
-    // nothing is left behind permanently unreadable under the discarded
-    // key) and mints a fresh one with [code]. Irreversible: only call this
-    // after the UI has explicitly warned the user and they've confirmed.
-    suspend fun overwriteBackupVault(host: BackupAuthHost, cipherManager: CipherManager, code: CharArray): Result<Unit>
+    // Every named vault that already exists on the signed-in account, so an
+    // onboarding restore flow can offer a picker before asking for a key.
+    suspend fun listVaultAliases(host: BackupAuthHost): Result<List<String>>
 
     // Manual fallback when the on-device stored code is missing, wrong, or
     // syncNow's automatic unlock failed for any other reason.
-    suspend fun unlockWithCode(cipherManager: CipherManager, code: CharArray): Result<Unit>
+    suspend fun unlockWithCode(host: BackupAuthHost, code: CharArray): Result<Unit>
 
     fun lockBackupKey()
 
-    // For a Settings "show my backup key" affordance - biometric-gated,
-    // needed before setting up a second device since Keystore storage never
-    // travels on its own.
-    suspend fun revealStoredCode(cipherManager: CipherManager): Result<CharArray>
+    // For a Settings "show my backup key" affordance - needed before setting
+    // up a second device since Keystore storage never travels on its own.
+    suspend fun revealStoredCode(): Result<CharArray>
 
-    suspend fun changeBackupKey(
-        host: BackupAuthHost, cipherManager: CipherManager, oldCode: CharArray, newCode: CharArray
-    ): Result<Unit>
+    suspend fun changeBackupKey(host: BackupAuthHost, oldCode: CharArray, newCode: CharArray): Result<Unit>
 
-    suspend fun disableBackup(deleteCloudCopy: Boolean): Result<Unit>
+    // Local-only: forgets the linked account and the stored key. Nothing on
+    // Drive is ever deleted (including the vault meta file).
+    suspend fun disableBackup(): Result<Unit>
 
     // Auto-unlocks from the on-device stored code (one biometric prompt) if
     // the key isn't already held in memory, before running the sync pass.
@@ -66,6 +72,11 @@ interface BackupManager {
     suspend fun resolveIssue(
         secretId: String, resolution: ConflictResolution, host: BackupAuthHost, cipherManager: CipherManager
     ): Result<Unit>
+
+    // Decrypts both sides of a CONFLICT issue for display - triggers the
+    // normal biometric/PIN prompt via cipherManager, same as opening any
+    // other secret. Only meaningful while the conflict is still parked.
+    suspend fun previewConflict(secretId: String, cipherManager: CipherManager): Result<ConflictPreview>
 
     suspend fun retryAllFailed(host: BackupAuthHost, cipherManager: CipherManager): SyncReport
 }

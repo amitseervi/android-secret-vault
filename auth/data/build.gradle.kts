@@ -53,4 +53,12 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(project(":auth:domain"))
     implementation(project(":common"))
+    implementation(project(":crypto:core"))
+    implementation(project(":store:api"))
+
+    // android.jar stubs org.json for plain JVM unit tests (throws "Stub!");
+    // this is the real implementation, same API (see backup:core's identical
+    // use of this for the same reason).
+    testImplementation("org.json:json:20260814")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 }

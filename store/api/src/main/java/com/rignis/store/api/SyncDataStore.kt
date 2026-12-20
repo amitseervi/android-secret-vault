@@ -26,7 +26,11 @@ interface SyncDataStore {
     )
 
     suspend fun applyRemoteTombstone(secretId: String, remoteVersion: Long, at: Long)
-    suspend fun bumpVersionForOverride(secretId: String, newVersion: Long): SecretSyncRef
+
+    // supersedesRemoteVersion becomes the new last_synced_version - marking
+    // that remote version as "already accounted for" so the next sync pass
+    // pushes this override instead of re-detecting a conflict against it.
+    suspend fun bumpVersionForOverride(secretId: String, newVersion: Long, supersedesRemoteVersion: Long): SecretSyncRef
 
     suspend fun parkRemote(parked: ParkedRemoteSecret)
     suspend fun parkedRemote(secretId: String): ParkedRemoteSecret?
@@ -34,10 +38,15 @@ interface SyncDataStore {
 
     suspend fun markSynced(secretId: String, version: Long, remoteFileId: String)
     suspend fun recordNotStaged(secretId: String)
-    suspend fun recordFailure(secretId: String, kind: SyncFailureKind, detail: String?)
+    suspend fun recordFailure(secretId: String, kind: SyncFailureKind, detail: String?, remoteFileId: String? = null)
     suspend fun recordConflict(
         secretId: String, remoteVersion: Long, remoteUpdatedAt: Long, remoteDeleted: Boolean, remoteFileId: String
     )
+
+    // Drops the per-secret sync_item_state row outright (not just its parked
+    // content) - used when an issue has no local counterpart to resolve
+    // against (e.g. a remote-only orphan) and so can only ever be dismissed.
+    suspend fun dismissIssue(secretId: String)
 
     suspend fun purgeConfirmedTombstones(olderThanMillis: Long)
     suspend fun wipeAllSyncState()

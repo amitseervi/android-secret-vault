@@ -1,15 +1,16 @@
 package com.rignis.backup.core.meta
 
-import com.rignis.backup.core.crypto.BackupCipher
-import com.rignis.backup.core.crypto.BackupKeyDeriver
-import com.rignis.backup.core.crypto.DerivedKey
-import com.rignis.backup.core.crypto.KdfParams
-import com.rignis.backup.core.crypto.newBackupSalt
+import com.rignis.backup.api.VaultAlreadyExistsException
+import com.rignis.backup.api.WrongBackupPasswordException
 import com.rignis.backup.core.drive.DriveClient
+import com.rignis.crypto.core.AesGcmCipher
+import com.rignis.crypto.core.Argon2KeyDeriver
+import com.rignis.crypto.core.DerivedKey
+import com.rignis.crypto.core.KdfParams
+import com.rignis.crypto.core.newRandomSalt
 import org.json.JSONObject
 import java.util.UUID
 
-class WrongBackupPasswordException : Exception("The backup password does not match this vault")
 class VaultNotConfiguredException : Exception("No backup vault exists on Drive yet")
 
 // keyEpoch travels with the derived key (not just inside VaultMeta) so a
@@ -24,52 +25,76 @@ data class UnlockedVault(val derivedKey: DerivedKey, val keyEpoch: String)
 class VaultMetaStore(
     private val driveClient: DriveClient,
     private val deriveKey: (password: CharArray, params: KdfParams) -> DerivedKey =
-        { password, params -> BackupKeyDeriver().derive(password, params) }
+        { password, params -> Argon2KeyDeriver().derive(password, params) }
 ) {
-    suspend fun fetch(accessToken: String): Result<VaultMeta?> = runCatching {
-        val file = driveClient.findFileByName(accessToken, VAULT_META_FILE_NAME).getOrThrow() ?: return@runCatching null
+    suspend fun fetch(accessToken: String, alias: String): Result<VaultMeta?> = runCatching {
+        val file = driveClient.findFileByName(accessToken, fileName(alias)).getOrThrow() ?: return@runCatching null
         val bytes = driveClient.downloadFile(accessToken, file.fileId).getOrThrow()
         parse(bytes)
+    }
+
+    // Every vault_meta file on the account, regardless of alias - used to
+    // offer a picker before any one alias's key is known. appProperties is
+    // the authoritative tag (Drive's query API only supports exact name
+    // equality, not a prefix search over fileName(alias)'s pattern).
+    suspend fun listAliases(accessToken: String): Result<List<String>> = runCatching {
+        driveClient.listAppDataFiles(accessToken).getOrThrow()
+            .filter { it.appProperties[KIND_PROPERTY] == KIND_VAULT_META }
+            .mapNotNull { it.appProperties[ALIAS_PROPERTY] }
     }
 
     // Used both to enable backup for the first time and to change the
     // password later - both cases mint a fresh salt and a fresh keyEpoch,
     // then overwrite whatever vault meta (if any) already exists on Drive.
-    suspend fun setPassword(accessToken: String, password: CharArray): Result<UnlockedVault> = runCatching {
-        val params = KdfParams(salt = newBackupSalt())
+    suspend fun setPassword(accessToken: String, alias: String, password: CharArray): Result<UnlockedVault> = runCatching {
+        val params = KdfParams(salt = newRandomSalt())
         val derived = deriveKey(password, params)
-        val cipher = BackupCipher(BackupCipher.keyFrom(derived.keyBytes))
+        val cipher = AesGcmCipher(AesGcmCipher.keyFrom(derived.keyBytes))
         val sealed = cipher.seal(VERIFIER_SECRET_ID, VERIFIER_VERSION, VERIFIER_PLAINTEXT)
         val epoch = UUID.randomUUID().toString()
         val meta = VaultMeta(
             kdfParams = derived.paramsUsed, keyEpoch = epoch, verifierIv = sealed.iv, verifierCipherText = sealed.cipherText
         )
 
-        upload(accessToken, meta)
+        upload(accessToken, alias, meta)
         UnlockedVault(derived, epoch)
     }
 
-    suspend fun unlockWithPassword(accessToken: String, password: CharArray): Result<UnlockedVault> = runCatching {
-        val meta = fetch(accessToken).getOrThrow() ?: throw VaultNotConfiguredException()
-        val derived = deriveKey(password, meta.kdfParams)
-        val cipher = BackupCipher(BackupCipher.keyFrom(derived.keyBytes))
-        try {
-            cipher.open(VERIFIER_SECRET_ID, VERIFIER_VERSION, meta.verifierIv, meta.verifierCipherText)
-        } catch (e: Exception) {
-            throw WrongBackupPasswordException()
+    // Create-only variant of setPassword: never replaces a meta file that is
+    // already on Drive, so a freshly generated key can only ever claim an
+    // alias that has no vault yet.
+    suspend fun createIfAbsent(accessToken: String, alias: String, password: CharArray): Result<UnlockedVault> =
+        runCatching {
+            if (fetch(accessToken, alias).getOrThrow() != null) throw VaultAlreadyExistsException()
+            setPassword(accessToken, alias, password).getOrThrow()
         }
-        UnlockedVault(derived, meta.keyEpoch)
+
+    suspend fun unlockWithPassword(accessToken: String, alias: String, password: CharArray): Result<UnlockedVault> =
+        runCatching {
+            val meta = fetch(accessToken, alias).getOrThrow() ?: throw VaultNotConfiguredException()
+            val derived = deriveKey(password, meta.kdfParams)
+            val cipher = AesGcmCipher(AesGcmCipher.keyFrom(derived.keyBytes))
+            try {
+                cipher.open(VERIFIER_SECRET_ID, VERIFIER_VERSION, meta.verifierIv, meta.verifierCipherText)
+            } catch (e: Exception) {
+                throw WrongBackupPasswordException()
+            }
+            UnlockedVault(derived, meta.keyEpoch)
+        }
+
+    private suspend fun upload(accessToken: String, alias: String, meta: VaultMeta) {
+        val bytes = serialize(meta)
+        val name = fileName(alias)
+        val properties = mapOf(KIND_PROPERTY to KIND_VAULT_META, ALIAS_PROPERTY to alias)
+        val existing = driveClient.findFileByName(accessToken, name).getOrThrow()
+        if (existing == null) {
+            driveClient.createFile(accessToken, name, properties, bytes).getOrThrow()
+        } else {
+            driveClient.patchFile(accessToken, existing.fileId, properties, bytes).getOrThrow()
+        }
     }
 
-    private suspend fun upload(accessToken: String, meta: VaultMeta) {
-        val bytes = serialize(meta)
-        val existing = driveClient.findFileByName(accessToken, VAULT_META_FILE_NAME).getOrThrow()
-        if (existing == null) {
-            driveClient.createFile(accessToken, VAULT_META_FILE_NAME, emptyMap(), bytes).getOrThrow()
-        } else {
-            driveClient.patchFile(accessToken, existing.fileId, emptyMap(), bytes).getOrThrow()
-        }
-    }
+    private fun fileName(alias: String): String = "_vault_meta_$alias.json"
 
     private fun serialize(meta: VaultMeta): ByteArray {
         val json = JSONObject().apply {
@@ -109,7 +134,10 @@ class VaultMetaStore(
     private fun String.fromHex(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     companion object {
-        const val VAULT_META_FILE_NAME = "_vault_meta.json"
+        const val DEFAULT_ALIAS = "default"
+        private const val KIND_PROPERTY = "kind"
+        private const val KIND_VAULT_META = "vault_meta"
+        private const val ALIAS_PROPERTY = "alias"
         private const val VERIFIER_SECRET_ID = "__vault_meta_verifier__"
         private const val VERIFIER_VERSION = 1L
         private val VERIFIER_PLAINTEXT = "rignis-backup-vault-v1".toByteArray()

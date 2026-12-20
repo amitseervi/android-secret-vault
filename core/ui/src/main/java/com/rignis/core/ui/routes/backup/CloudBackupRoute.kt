@@ -56,6 +56,7 @@ import com.rignis.backup.api.SyncTrigger
 import com.rignis.core.ui.R
 import com.rignis.core.ui.analytics.TrackScreen
 import com.rignis.core.ui.routes.detail.ClipBoardHandler
+import com.rignis.core.ui.viewmodels.backup.BackupFailureReason
 import com.rignis.core.ui.viewmodels.backup.BackupPageAction
 import com.rignis.core.ui.viewmodels.backup.BackupPageState
 import com.rignis.core.ui.viewmodels.backup.BackupViewModel
@@ -97,20 +98,21 @@ fun CloudBackupRoute(
                 .fillMaxSize()
         ) {
             when (val backupState = state.backupState) {
-                BackupState.NotConfigured -> NotConnectedContent(state, onAction, host)
-                is BackupState.NeedsCode -> NeedsCodeContent(backupState.accountEmail, state, onAction, host, cipherManager)
+                BackupState.NotConfigured -> SetUpKeyContent(state, onAction, host)
+                BackupState.NeedsAccount -> NeedsAccountContent(state, onAction, host)
+                is BackupState.NeedsCode -> NeedsCodeContent(backupState.accountEmail, state, onAction, host)
                 is BackupState.Ready -> ReadyContent(backupState, state, onAction, host, cipherManager, onViewIssues)
                 is BackupState.NeedsReauth -> NeedsReauthContent(backupState.accountEmail, onAction, host)
                 is BackupState.PasswordChangedElsewhere -> CodeReentryContent(
                     accountEmail = backupState.accountEmail,
                     message = stringResource(R.string.password_changed_elsewhere_message),
-                    state = state, onAction = onAction, host = host, cipherManager = cipherManager
+                    state = state, onAction = onAction, host = host
                 )
 
                 is BackupState.CodeMismatch -> CodeReentryContent(
                     accountEmail = backupState.accountEmail,
                     message = stringResource(R.string.code_mismatch_message),
-                    state = state, onAction = onAction, host = host, cipherManager = cipherManager,
+                    state = state, onAction = onAction, host = host,
                     showSwitchAccount = true
                 )
             }
@@ -118,7 +120,13 @@ fun CloudBackupRoute(
             if (state.lastActionFailed) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = stringResource(R.string.generic_action_failed),
+                    text = stringResource(
+                        when (state.failureReason) {
+                            BackupFailureReason.WRONG_KEY -> R.string.backup_key_wrong_for_account
+                            BackupFailureReason.VAULT_ALREADY_EXISTS -> R.string.vault_already_exists_message
+                            null -> R.string.generic_action_failed
+                        }
+                    ),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -127,21 +135,13 @@ fun CloudBackupRoute(
     }
 
     state.pendingGeneratedCode?.let { code ->
-        if (state.vaultOverwriteWarning) {
-            OverwriteVaultWarningDialog(
-                busy = state.isBusy,
-                onConfirm = { onAction(BackupPageAction.ConfirmOverwriteVault(host, cipherManager)) },
-                onDismiss = { onAction(BackupPageAction.DismissOverwriteWarning) }
-            )
-        } else {
-            GeneratedCodeDialog(
-                code = code,
-                busy = state.isBusy,
-                onCopy = { clipBoardHandler.copyPassword(code) },
-                onConfirm = { onAction(BackupPageAction.ConfirmGeneratedCode(host, cipherManager)) },
-                onDismiss = { onAction(BackupPageAction.DismissGeneratedCode) }
-            )
-        }
+        GeneratedCodeDialog(
+            code = code,
+            busy = state.isBusy,
+            onCopy = { clipBoardHandler.copyPassword(code) },
+            onConfirm = { onAction(BackupPageAction.ConfirmGeneratedCode(host)) },
+            onDismiss = { onAction(BackupPageAction.DismissGeneratedCode) }
+        )
     }
 
     state.revealedCode?.let { code ->
@@ -153,8 +153,10 @@ fun CloudBackupRoute(
     }
 }
 
+// Step 1: no key and no account yet. The key comes first (entered, or generated
+// together with connecting an account); the account is connected afterwards.
 @Composable
-private fun NotConnectedContent(
+private fun SetUpKeyContent(
     state: BackupPageState, onAction: (BackupPageAction) -> Unit, host: BackupAuthHost
 ) {
     InfoCard(
@@ -163,12 +165,44 @@ private fun NotConnectedContent(
         body = stringResource(R.string.cloud_backup_not_connected_body)
     )
     Spacer(Modifier.height(16.dp))
+    CodeEntryCard(
+        title = stringResource(R.string.enter_existing_backup_key),
+        state = state,
+        onAction = onAction,
+        host = host
+    )
+    Spacer(Modifier.height(12.dp))
+    OutlinedButton(
+        onClick = { onAction(BackupPageAction.GenerateNewCode) },
+        enabled = !state.isBusy,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(stringResource(R.string.generate_key_and_connect))
+    }
+}
+
+// Step 2: the key is stored on this device; connecting verifies it against the
+// Google account's backup (or creates the backup if the account has none).
+@Composable
+private fun NeedsAccountContent(
+    state: BackupPageState, onAction: (BackupPageAction) -> Unit, host: BackupAuthHost
+) {
+    InfoCard(
+        icon = Icons.Outlined.Key,
+        title = stringResource(R.string.backup_key_saved_title),
+        body = stringResource(R.string.backup_key_saved_body)
+    )
+    Spacer(Modifier.height(16.dp))
     Button(
         onClick = { onAction(BackupPageAction.LinkAccount(host)) },
         enabled = !state.isBusy,
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(stringResource(R.string.connect_google_account))
+    }
+    Spacer(Modifier.height(8.dp))
+    TextButton(onClick = { onAction(BackupPageAction.DisableBackup) }, enabled = !state.isBusy) {
+        Text(stringResource(R.string.remove_saved_backup_key), color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -192,8 +226,7 @@ private fun NeedsCodeContent(
     accountEmail: String,
     state: BackupPageState,
     onAction: (BackupPageAction) -> Unit,
-    host: BackupAuthHost,
-    cipherManager: CipherManager
+    host: BackupAuthHost
 ) {
     Text(
         text = accountEmail,
@@ -208,22 +241,11 @@ private fun NeedsCodeContent(
     )
     Spacer(Modifier.height(16.dp))
 
-    Button(
-        onClick = { onAction(BackupPageAction.GenerateNewCode) },
-        enabled = !state.isBusy,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(stringResource(R.string.generate_new_backup_key))
-    }
-
-    Spacer(Modifier.height(12.dp))
-
     CodeEntryCard(
         title = stringResource(R.string.enter_existing_backup_key),
         state = state,
         onAction = onAction,
-        host = host,
-        cipherManager = cipherManager
+        host = host
     )
 }
 
@@ -234,7 +256,6 @@ private fun CodeReentryContent(
     state: BackupPageState,
     onAction: (BackupPageAction) -> Unit,
     host: BackupAuthHost,
-    cipherManager: CipherManager,
     showSwitchAccount: Boolean = false
 ) {
     InfoCard(icon = Icons.Outlined.Warning, title = accountEmail, body = message)
@@ -243,8 +264,7 @@ private fun CodeReentryContent(
         title = stringResource(R.string.backup_key_label),
         state = state,
         onAction = onAction,
-        host = host,
-        cipherManager = cipherManager
+        host = host
     )
     if (showSwitchAccount) {
         Spacer(Modifier.height(8.dp))
@@ -259,8 +279,7 @@ private fun CodeEntryCard(
     title: String,
     state: BackupPageState,
     onAction: (BackupPageAction) -> Unit,
-    host: BackupAuthHost,
-    cipherManager: CipherManager
+    host: BackupAuthHost
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -281,7 +300,7 @@ private fun CodeEntryCard(
             )
             Spacer(Modifier.height(12.dp))
             Button(
-                onClick = { onAction(BackupPageAction.SubmitCode(host, cipherManager, state.enteredCode)) },
+                onClick = { onAction(BackupPageAction.SubmitCode(host, state.enteredCode)) },
                 enabled = !state.isBusy && state.enteredCode.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -373,7 +392,7 @@ private fun ReadyContent(
         Column {
             SettingsRow(
                 label = stringResource(R.string.show_my_backup_key),
-                onClick = { onAction(BackupPageAction.RevealStoredCode(cipherManager)) }
+                onClick = { onAction(BackupPageAction.RevealStoredCode) }
             )
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             var showDisconnectDialog by remember { mutableStateOf(false) }
@@ -384,13 +403,9 @@ private fun ReadyContent(
             )
             if (showDisconnectDialog) {
                 DisconnectDialog(
-                    onKeepCloudCopy = {
+                    onConfirm = {
                         showDisconnectDialog = false
-                        onAction(BackupPageAction.DisableBackup(deleteCloudCopy = false))
-                    },
-                    onDeleteCloudCopy = {
-                        showDisconnectDialog = false
-                        onAction(BackupPageAction.DisableBackup(deleteCloudCopy = true))
+                        onAction(BackupPageAction.DisableBackup)
                     },
                     onDismiss = { showDisconnectDialog = false }
                 )
@@ -418,31 +433,14 @@ private fun SettingsRow(label: String, onClick: () -> Unit, destructive: Boolean
 }
 
 @Composable
-private fun DisconnectDialog(
-    onKeepCloudCopy: () -> Unit, onDeleteCloudCopy: () -> Unit, onDismiss: () -> Unit
-) {
+private fun DisconnectDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.disconnect_backup_confirm_title)) },
         text = { Text(stringResource(R.string.disconnect_backup_confirm_body)) },
         confirmButton = {
-            TextButton(onClick = onKeepCloudCopy) { Text(stringResource(R.string.disconnect_backup_keep_cloud_copy)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDeleteCloudCopy) { Text(stringResource(R.string.disconnect_backup_delete_cloud_copy)) }
-        }
-    )
-}
-
-@Composable
-private fun OverwriteVaultWarningDialog(busy: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.overwrite_vault_title)) },
-        text = { Text(stringResource(R.string.overwrite_vault_message)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !busy) {
-                Text(stringResource(R.string.overwrite_vault_confirm), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.disconnect_backup), color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }

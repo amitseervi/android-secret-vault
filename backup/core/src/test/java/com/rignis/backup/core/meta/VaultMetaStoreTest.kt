@@ -1,7 +1,9 @@
 package com.rignis.backup.core.meta
 
-import com.rignis.backup.core.crypto.DerivedKey
-import com.rignis.backup.core.crypto.KdfParams
+import com.rignis.backup.api.VaultAlreadyExistsException
+import com.rignis.backup.api.WrongBackupPasswordException
+import com.rignis.crypto.core.DerivedKey
+import com.rignis.crypto.core.KdfParams
 import com.rignis.backup.core.drive.DriveClient
 import com.rignis.backup.core.drive.DriveFileMeta
 import kotlinx.coroutines.test.runTest
@@ -63,6 +65,8 @@ private class FakeDriveClient : DriveClient {
     fun fileCount() = filesByName.size
 }
 
+private const val ALIAS = "default"
+
 class VaultMetaStoreTest {
 
     private lateinit var driveClient: FakeDriveClient
@@ -76,16 +80,16 @@ class VaultMetaStoreTest {
 
     @Test
     fun fetch_returnsNullWhenNoVaultExistsYet() = runTest {
-        val meta = store.fetch("token").getOrThrow()
+        val meta = store.fetch("token", ALIAS).getOrThrow()
 
         assertNull(meta)
     }
 
     @Test
     fun setPassword_thenFetch_roundTripsKdfParamsAndKeyEpoch() = runTest {
-        store.setPassword("token", "correct horse battery staple".toCharArray()).getOrThrow()
+        store.setPassword("token", ALIAS, "correct horse battery staple".toCharArray()).getOrThrow()
 
-        val meta = store.fetch("token").getOrThrow()
+        val meta = store.fetch("token", ALIAS).getOrThrow()
 
         assertTrue(meta != null)
         assertEquals(1, driveClient.fileCount())
@@ -94,9 +98,9 @@ class VaultMetaStoreTest {
     @Test
     fun setPassword_thenUnlockWithSamePassword_succeeds() = runTest {
         val password = "hunter2-master-password".toCharArray()
-        val original = store.setPassword("token", password.copyOf()).getOrThrow()
+        val original = store.setPassword("token", ALIAS, password.copyOf()).getOrThrow()
 
-        val unlocked = store.unlockWithPassword("token", password.copyOf()).getOrThrow()
+        val unlocked = store.unlockWithPassword("token", ALIAS, password.copyOf()).getOrThrow()
 
         assertEquals(original.derivedKey.keyBytes.toList(), unlocked.derivedKey.keyBytes.toList())
         assertEquals(original.keyEpoch, unlocked.keyEpoch)
@@ -104,27 +108,27 @@ class VaultMetaStoreTest {
 
     @Test
     fun unlockWithPassword_wrongPassword_failsWithWrongBackupPasswordException() = runTest {
-        store.setPassword("token", "the-real-password".toCharArray()).getOrThrow()
+        store.setPassword("token", ALIAS, "the-real-password".toCharArray()).getOrThrow()
 
-        val error = store.unlockWithPassword("token", "not-the-real-password".toCharArray()).exceptionOrNull()
+        val error = store.unlockWithPassword("token", ALIAS, "not-the-real-password".toCharArray()).exceptionOrNull()
 
         assertTrue(error is WrongBackupPasswordException)
     }
 
     @Test
     fun unlockWithPassword_noVaultConfigured_failsWithVaultNotConfiguredException() = runTest {
-        val error = store.unlockWithPassword("token", "anything".toCharArray()).exceptionOrNull()
+        val error = store.unlockWithPassword("token", ALIAS, "anything".toCharArray()).exceptionOrNull()
 
         assertTrue(error is VaultNotConfiguredException)
     }
 
     @Test
     fun setPassword_calledAgain_rotatesEpochAndOverwritesRatherThanCreatingSecondFile() = runTest {
-        store.setPassword("token", "first-password".toCharArray()).getOrThrow()
-        val firstMeta = store.fetch("token").getOrThrow()!!
+        store.setPassword("token", ALIAS, "first-password".toCharArray()).getOrThrow()
+        val firstMeta = store.fetch("token", ALIAS).getOrThrow()!!
 
-        store.setPassword("token", "second-password".toCharArray()).getOrThrow()
-        val secondMeta = store.fetch("token").getOrThrow()!!
+        store.setPassword("token", ALIAS, "second-password".toCharArray()).getOrThrow()
+        val secondMeta = store.fetch("token", ALIAS).getOrThrow()!!
 
         assertNotEquals(firstMeta.keyEpoch, secondMeta.keyEpoch)
         assertEquals(1, driveClient.fileCount())
@@ -133,11 +137,74 @@ class VaultMetaStoreTest {
     @Test
     fun setPassword_calledAgain_oldPasswordNoLongerUnlocks() = runTest {
         val oldPassword = "first-password".toCharArray()
-        store.setPassword("token", oldPassword.copyOf()).getOrThrow()
-        store.setPassword("token", "second-password".toCharArray()).getOrThrow()
+        store.setPassword("token", ALIAS, oldPassword.copyOf()).getOrThrow()
+        store.setPassword("token", ALIAS, "second-password".toCharArray()).getOrThrow()
 
-        val error = store.unlockWithPassword("token", oldPassword.copyOf()).exceptionOrNull()
+        val error = store.unlockWithPassword("token", ALIAS, oldPassword.copyOf()).exceptionOrNull()
 
         assertTrue(error is WrongBackupPasswordException)
+    }
+
+    @Test
+    fun createIfAbsent_noVault_createsMetaThatTheSameKeyUnlocks() = runTest {
+        store.createIfAbsent("token", ALIAS, "generated-key".toCharArray()).getOrThrow()
+
+        val unlocked = store.unlockWithPassword("token", ALIAS, "generated-key".toCharArray())
+
+        assertTrue(unlocked.isSuccess)
+        assertEquals(1, driveClient.fileCount())
+    }
+
+    @Test
+    fun createIfAbsent_vaultAlreadyExists_failsAndLeavesExistingVaultUntouched() = runTest {
+        store.setPassword("token", ALIAS, "original-key".toCharArray()).getOrThrow()
+        val before = store.fetch("token", ALIAS).getOrThrow()!!
+
+        val error = store.createIfAbsent("token", ALIAS, "generated-key".toCharArray()).exceptionOrNull()
+
+        assertTrue(error is VaultAlreadyExistsException)
+        assertEquals(before.keyEpoch, store.fetch("token", ALIAS).getOrThrow()!!.keyEpoch)
+        assertTrue(store.unlockWithPassword("token", ALIAS, "original-key".toCharArray()).isSuccess)
+        assertEquals(1, driveClient.fileCount())
+    }
+
+    @Test
+    fun listAliases_noVaultsYet_returnsEmptyList() = runTest {
+        val aliases = store.listAliases("token").getOrThrow()
+
+        assertTrue(aliases.isEmpty())
+    }
+
+    @Test
+    fun listAliases_returnsEveryAliasThatHasAVault() = runTest {
+        store.setPassword("token", "work", "work-key".toCharArray()).getOrThrow()
+        store.setPassword("token", "personal", "personal-key".toCharArray()).getOrThrow()
+
+        val aliases = store.listAliases("token").getOrThrow()
+
+        assertEquals(setOf("work", "personal"), aliases.toSet())
+        assertEquals(2, driveClient.fileCount())
+    }
+
+    @Test
+    fun differentAliases_onSameAccount_haveIndependentKeysAndDoNotCollide() = runTest {
+        store.setPassword("token", "work", "work-key".toCharArray()).getOrThrow()
+        store.setPassword("token", "personal", "personal-key".toCharArray()).getOrThrow()
+
+        assertTrue(store.unlockWithPassword("token", "work", "work-key".toCharArray()).isSuccess)
+        assertTrue(store.unlockWithPassword("token", "personal", "personal-key".toCharArray()).isSuccess)
+        assertTrue(store.unlockWithPassword("token", "work", "personal-key".toCharArray()).isFailure)
+        assertTrue(store.unlockWithPassword("token", "personal", "work-key".toCharArray()).isFailure)
+    }
+
+    @Test
+    fun createIfAbsent_sameAliasOnlyCollidesWithItself() = runTest {
+        store.setPassword("token", "work", "work-key".toCharArray()).getOrThrow()
+
+        val error = store.createIfAbsent("token", "work", "new-key".toCharArray()).exceptionOrNull()
+        val created = store.createIfAbsent("token", "personal", "new-key".toCharArray())
+
+        assertTrue(error is VaultAlreadyExistsException)
+        assertTrue(created.isSuccess)
     }
 }

@@ -2,6 +2,7 @@ package com.rignis.core.ui.routes.backup
 
 import android.app.Activity
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +37,7 @@ fun rememberBackupAuthHost(): BackupAuthHost {
 
     return remember(activity, launcher) {
         object : BackupAuthHost {
-            override val activity: Activity = activity
+            override val context: Context = activity
 
             override suspend fun launchResolution(pendingIntent: PendingIntent): Intent? =
                 suspendCancellableCoroutine { continuation ->

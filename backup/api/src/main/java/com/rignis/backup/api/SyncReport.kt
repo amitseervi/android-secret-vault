@@ -1,7 +1,7 @@
 package com.rignis.backup.api
 
 enum class SyncTrigger {
-    APP_OPEN, USER_REQUESTED, AFTER_UNLOCK, ISSUE_RETRY
+    APP_OPEN, USER_REQUESTED, AFTER_UNLOCK, ISSUE_RETRY, SCHEDULED
 }
 
 data class SyncReport(

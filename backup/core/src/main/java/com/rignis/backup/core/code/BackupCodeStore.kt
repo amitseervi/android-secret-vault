@@ -1,6 +1,7 @@
 package com.rignis.backup.core.code
 
-import com.rignis.auth.domain.CipherManager
+import com.rignis.auth.domain.EncryptedData
+import com.rignis.store.api.BackupSettings
 import com.rignis.store.api.StoredBackupCode
 import com.rignis.store.api.SyncDataStore
 import java.nio.ByteBuffer
@@ -9,17 +10,24 @@ import java.nio.charset.StandardCharsets
 
 class NoStoredBackupCodeException : Exception("No backup key is stored on this device")
 
-// Keystore-encrypts the backup key (the same primitive already used for a
-// secret's own body) so routine syncs need one biometric prompt instead of
-// the user retyping a long code every time. This is never the Argon2-derived
-// encryption key itself - that still never persists (see BackupKeyHolder).
-class BackupCodeStore(private val syncDataStore: SyncDataStore) {
+// Keystore-encrypts the backup key under its own dedicated, non-biometric
+// key (KeystoreBackupCodeCipher) - deliberately NOT the per-secret
+// CipherManager, so a background WorkManager sync job (no Activity, no user
+// present) can still read it to auto-unlock the vault. This is never the
+// Argon2-derived encryption key itself - that still never persists (see
+// BackupKeyHolder). encrypt/decrypt are injectable so a plain JVM unit test
+// never touches the real Android Keystore.
+class BackupCodeStore(
+    private val syncDataStore: SyncDataStore,
+    private val encrypt: (ByteArray) -> EncryptedData = KeystoreBackupCodeCipher::encrypt,
+    private val decrypt: (ByteArray, ByteArray) -> ByteArray = KeystoreBackupCodeCipher::decrypt
+) {
 
-    suspend fun store(cipherManager: CipherManager, code: CharArray) {
+    suspend fun store(code: CharArray) {
         val bytes = code.toUtf8Bytes()
         try {
-            val encrypted = cipherManager.encryptData(bytes)
-            val settings = syncDataStore.backupSettings() ?: return
+            val encrypted = encrypt(bytes)
+            val settings = syncDataStore.backupSettings() ?: BackupSettings(null, null, null, null)
             syncDataStore.saveBackupSettings(
                 settings.copy(storedCode = StoredBackupCode(encrypted.encryptedBody, encrypted.iv))
             )
@@ -28,9 +36,9 @@ class BackupCodeStore(private val syncDataStore: SyncDataStore) {
         }
     }
 
-    suspend fun retrieve(cipherManager: CipherManager): Result<CharArray> = runCatching {
+    suspend fun retrieve(): Result<CharArray> = runCatching {
         val stored = syncDataStore.backupSettings()?.storedCode ?: throw NoStoredBackupCodeException()
-        val bytes = cipherManager.decryptData(stored.cipherText, stored.iv).getOrThrow()
+        val bytes = decrypt(stored.cipherText, stored.iv)
         try {
             bytes.toCharArrayUtf8()
         } finally {
