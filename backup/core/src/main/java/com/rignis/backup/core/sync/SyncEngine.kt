@@ -78,7 +78,22 @@ class SyncEngine(
                                 if (pull(accessToken, id, remote, cipher, cipherManager)) pulled++
                             }
 
-                            local.version == remote.version -> syncDataStore.markSynced(id, local.version, remote.fileId)
+                            // version alone is not a safe "already converged"
+                            // signal here: it's a plain per-secret counter
+                            // bumped independently on each device, so two
+                            // different devices each making one edit from the
+                            // same base both land on version N+1 by sheer
+                            // coincidence. updatedAt corroborates a genuine
+                            // self-heal (this device's own earlier push that
+                            // succeeded on Drive but never recorded locally,
+                            // e.g. a crash between push() and markSynced()) -
+                            // push() always writes local.updatedAt verbatim
+                            // into the remote file, so a real self-heal still
+                            // has them equal; two independently-timed edits
+                            // essentially never do.
+                            local.version == remote.version && local.updatedAt == remote.updatedAt ->
+                                syncDataStore.markSynced(id, local.version, remote.fileId)
+
                             else -> {
                                 park(accessToken, local, remote, cipher, cipherManager)
                                 conflicts++

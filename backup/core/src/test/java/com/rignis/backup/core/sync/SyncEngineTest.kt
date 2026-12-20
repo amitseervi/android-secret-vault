@@ -139,15 +139,47 @@ class SyncEngineTest {
     }
 
     @Test
-    fun run_bothChangedButSameVersion_marksSyncedInsteadOfConflict() = runTest {
+    fun run_bothChangedButSameVersionAndUpdatedAt_marksSyncedInsteadOfConflict() = runTest {
+        // Models a genuine self-heal: this device's own earlier push
+        // succeeded on Drive (which always stores local.updatedAt verbatim)
+        // but a crash/kill happened before markSynced recorded it locally.
         syncDataStore.putSecret(SecretSyncRef("id1", "title", 2, 100, null, null))
-        val fileId = driveClient.seedFile("id1.bin", mapOf("secretId" to "id1", "version" to "2", "deleted" to "false"), ByteArray(0))
+        val fileId = driveClient.seedFile(
+            "id1.bin", mapOf("secretId" to "id1", "version" to "2", "updatedAt" to "100", "deleted" to "false"), ByteArray(0)
+        )
 
         val outcome = engine.run("token", cipherManager)
 
         assertEquals(SyncOutcome(0, 0, 0, 0, 0), outcome)
         assertEquals(2L, syncDataStore.secrets["id1"]?.lastSyncedVersion)
         assertEquals(fileId, driveClient.listAppDataFiles("token").getOrThrow().single().fileId)
+    }
+
+    @Test
+    fun run_versionCoincidentallyMatchesButUpdatedAtDiffers_isTreatedAsConflictNotSilentlyDropped() = runTest {
+        // Two different devices can each make one independent edit from the
+        // same base and land on the exact same version number by sheer
+        // coincidence - version alone must never be trusted as proof of
+        // convergence, or one edit silently vanishes with no conflict ever
+        // raised (worse than parking it: there's nothing left to resolve).
+        syncDataStore.putSecret(SecretSyncRef("id1", "local title", 2, 200, null, 1))
+        val sealed = cipher.seal("id1", 2, SecretPayload.pack("local title", "local-body".toByteArray()))
+        syncDataStore.stageBlob(StagedBackupBlob("id1", 2, sealed.cipherText, sealed.iv, epoch))
+        val remoteContent = remoteEnvelopeFor("id1", 2, "remote title", "remote-body".toByteArray())
+        driveClient.seedFile(
+            "id1.bin",
+            mapOf("secretId" to "id1", "version" to "2", "updatedAt" to "999", "deleted" to "false"),
+            remoteContent
+        )
+
+        val outcome = engine.run("token", cipherManager)
+
+        assertEquals(1, outcome.conflicts)
+        assertEquals(0, outcome.pushed)
+        assertEquals(0, outcome.pulled)
+        assertEquals(SyncItemStatus.CONFLICT, syncDataStore.itemStates["id1"]?.status)
+        // Neither side was silently overwritten while the conflict is parked.
+        assertEquals("local title", syncDataStore.secrets["id1"]?.title)
     }
 
     @Test

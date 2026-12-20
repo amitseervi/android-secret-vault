@@ -67,6 +67,12 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.work.testing)
+    // Test-only: full BackupManagerImpl integration tests build a real,
+    // in-memory-Room-backed DataStore/SyncDataStore per simulated device
+    // rather than faking that layer too - see testing/BackupTestDevice.
+    androidTestImplementation(project(":store:core"))
+    androidTestImplementation(libs.androidx.room.runtime)
+    androidTestImplementation(libs.androidx.room.ktx)
 
     implementation(project(":backup:api"))
     implementation(project(":store:api"))
