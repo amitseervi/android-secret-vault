@@ -57,4 +57,8 @@ sealed interface AnalyticsEvent {
     object BackupDisabled : AnalyticsEvent {
         override val name: String = "backup_disabled"
     }
+
+    object OnboardingCompleted : AnalyticsEvent {
+        override val name: String = "onboarding_completed"
+    }
 }

@@ -34,8 +34,8 @@
     <string name="about_page_b3">Your decryption key is stored inside AndroidKeyStore hardware, the most secure place on your device.</string>
     <string name="about_page_b4">Only your biometric authentication can unlock your secret information.</string>
     <string name="privacy_first">Privacy first</string>
-    <string name="privacy_b1">By default, your secrets never leave your device.</string>
-    <string name="privacy_b2">Cloud backup is entirely opt-in, and end-to-end encrypted before it ever leaves your device.</string>
+    <string name="privacy_b1">Your secrets are encrypted with a key only you hold before they ever leave your device.</string>
+    <string name="privacy_b2">Cloud backup is set up once, when you first open the app, and can be turned off again at any time in Settings.</string>
     <string name="privacy_b3">Even after authentication, your decrypted data is never stored, logged, or shared by Secret Vault.</string>
     <string name="privacy_b4">You control what you store and when you delete it.</string>
     <string name="privacy_b5">Backups are encrypted with Argon2id and AES-256-GCM using a key only you hold - Google never sees your secrets, and we can\'t either.</string>
@@ -106,4 +106,33 @@
     <string name="remove_saved_backup_key">Remove saved backup key</string>
     <string name="backup_key_wrong_for_account">This backup key doesn\'t match the backup on that Google account. Your key was kept - try another account or enter the right key.</string>
     <string name="vault_already_exists_message">That Google account already has a backup. A new key can\'t replace it - use the key you made for that backup, or pick another account.</string>
+
+    <string name="onboarding_choose_lock_title">Protect your secrets</string>
+    <string name="onboarding_choose_lock_body">Choose how you\'ll unlock Secret Vault. This is separate from your device\'s own screen lock.</string>
+    <string name="onboarding_use_biometric">Use biometrics</string>
+    <string name="onboarding_use_pin">Use a PIN</string>
+    <string name="onboarding_pin_title">Create a PIN</string>
+    <string name="onboarding_pin_body">Choose a 4-6 digit PIN. You\'ll need it every time you open the app.</string>
+    <string name="onboarding_pin_label">PIN</string>
+    <string name="onboarding_pin_confirm_label">Confirm PIN</string>
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_backup_key_title">Your backup key</string>
+    <string name="onboarding_backup_key_body">We\'ve generated a backup key for you. It encrypts your cloud backup - save it somewhere safe before continuing.</string>
+    <string name="onboarding_connect_google_title">Connect Google Drive</string>
+    <string name="onboarding_connect_google_body">Your secrets are backed up to your own Google Drive, end-to-end encrypted with the key you just saved.</string>
+    <string name="onboarding_connect_google_action">Connect Google account</string>
+    <string name="onboarding_alias_choice_title">Existing backups found</string>
+    <string name="onboarding_alias_choice_body">This Google account already has one or more backups. Restore one, or start a new one.</string>
+    <string name="onboarding_start_fresh">Start a new backup</string>
+    <string name="onboarding_restore_key_title">Restore \u201c%s\u201d</string>
+    <string name="onboarding_restore_key_body">Enter the backup key for this vault.</string>
+    <string name="onboarding_choose_different_backup">Choose a different backup</string>
+    <string name="onboarding_new_alias_title">Name this backup</string>
+    <string name="onboarding_new_alias_body">Give this new backup a name, so you can tell it apart from others on this Google account.</string>
+    <string name="onboarding_new_alias_label">Backup name</string>
+    <string name="onboarding_create">Create</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_error_pin_mismatch">PINs don\'t match.</string>
+    <string name="onboarding_error_pin_invalid_length">PIN must be 4-6 digits.</string>
+    <string name="onboarding_error_alias_taken">That name is already used on this account - pick another.</string>
 </resources>

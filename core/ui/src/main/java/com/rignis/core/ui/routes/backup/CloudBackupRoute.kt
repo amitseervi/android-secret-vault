@@ -392,7 +392,7 @@ private fun ReadyContent(
         Column {
             SettingsRow(
                 label = stringResource(R.string.show_my_backup_key),
-                onClick = { onAction(BackupPageAction.RevealStoredCode) }
+                onClick = { onAction(BackupPageAction.RevealStoredCode(cipherManager)) }
             )
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             var showDisconnectDialog by remember { mutableStateOf(false) }
@@ -452,27 +452,7 @@ private fun GeneratedCodeDialog(code: String, busy: Boolean, onCopy: () -> Unit,
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.generate_new_backup_key)) },
-        text = {
-            Column {
-                Text(
-                    text = code,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onCopy) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.copy))
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.backup_key_warning),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        },
+        text = { BackupKeyDisplay(code, onCopy) },
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = !busy) { Text(stringResource(R.string.ive_saved_this_key)) }
         },

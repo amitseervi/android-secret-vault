@@ -17,20 +17,40 @@ import com.rignis.core.ui.routes.detail.DetailRoute
 import com.rignis.core.ui.routes.devoptions.DeveloperOptionsRoute
 import com.rignis.core.ui.routes.home.HomeRoute
 import com.rignis.core.ui.routes.home.HomeScreenDrawer
+import com.rignis.core.ui.routes.onboarding.OnboardingRoute
 import com.rignis.core.ui.routes.settings.SettingsRoute
 import com.rignis.core.ui.viewmodels.backup.BackupViewModel
 import com.rignis.core.ui.viewmodels.detail.DetailViewModel
 import com.rignis.core.ui.viewmodels.devoptions.DeveloperOptionsViewModel
 import com.rignis.core.ui.viewmodels.home.HomeViewModel
+import com.rignis.core.ui.viewmodels.onboarding.OnboardingViewModel
 import com.rignis.core.ui.viewmodels.settings.SettingsViewModel
 import com.rignis.mysecrets.BuildConfig
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
-fun AppNavigation(navController: NavHostController = rememberNavController()) {
+fun AppNavigation(
+    navController: NavHostController = rememberNavController(),
+    startDestination: String = AppDestination.Home.route
+) {
     LocalActivity.current as Activity
-    NavHost(navController, AppDestination.Home.route) {
+    NavHost(navController, startDestination) {
+        composable(AppDestination.Onboarding.route) {
+            val onboardingViewModel: OnboardingViewModel = koinViewModel()
+            OnboardingRoute(
+                viewModel = onboardingViewModel,
+                cipherManager = koinInject(),
+                clipBoardHandler = koinInject(),
+                analytics = koinInject(),
+                onComplete = {
+                    navController.navigate(AppDestination.Home.route) {
+                        popUpTo(AppDestination.Onboarding.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+
         composable(AppDestination.Home.route) {
             val viewModel: HomeViewModel = koinViewModel()
             HomeScreenDrawer(navigateToSetting = {

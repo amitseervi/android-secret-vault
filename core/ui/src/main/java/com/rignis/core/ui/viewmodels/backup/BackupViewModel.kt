@@ -25,6 +25,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
+// Arbitrary, discarded immediately - only ever used as a throwaway
+// encrypt+decrypt round trip to force the same proof-of-presence any other
+// secret's CipherManager.decryptData call requires (see confirmPresence
+// below). Never stored, never compared against anything.
+private val PRESENCE_CHECK_MARKER = "backup_key_reveal_presence_check".toByteArray()
+
 data class BackupPageState(
     val backupState: BackupState = BackupState.NotConfigured,
     val syncStatus: SyncStatus = SyncStatus.Disabled,
@@ -59,7 +65,7 @@ sealed interface BackupPageAction {
     // key, which only succeeds when the account has no backup vault yet.
     data class ConfirmGeneratedCode(val host: BackupAuthHost) : BackupPageAction
 
-    data object RevealStoredCode : BackupPageAction
+    data class RevealStoredCode(val cipherManager: CipherManager) : BackupPageAction
     data object DismissRevealedCode : BackupPageAction
     data class SyncNow(
         val host: BackupAuthHost, val cipherManager: CipherManager, val trigger: SyncTrigger
@@ -123,7 +129,7 @@ class BackupViewModel(
             is BackupPageAction.UpdateEnteredCode -> _local.update { it.copy(enteredCode = e.value) }
             is BackupPageAction.SubmitCode -> submitCode(e.host, e.code)
             is BackupPageAction.ConfirmGeneratedCode -> confirmGeneratedCode(e.host)
-            BackupPageAction.RevealStoredCode -> revealStoredCode()
+            is BackupPageAction.RevealStoredCode -> revealStoredCode(e.cipherManager)
             BackupPageAction.DismissRevealedCode -> _local.update { it.copy(revealedCode = null) }
             is BackupPageAction.SyncNow -> syncNow(e.host, e.cipherManager, e.trigger)
             BackupPageAction.LockKey -> backupManager.lockBackupKey()
@@ -209,7 +215,25 @@ class BackupViewModel(
         result.isSuccess
     }
 
-    private fun revealStoredCode() = withBusy {
+    // The backup code is Keystore-wrapped under a deliberately non-biometric
+    // key (see KeystoreBackupCodeCipher) so a background WorkManager sync
+    // job can read it unattended - but that means revealing it in the UI
+    // needs its own, separate proof-of-presence gate, or anyone holding an
+    // unlocked phone could read it straight out of Settings. Reuses the
+    // same per-secret CipherManager every other secret in the vault is
+    // gated behind, via a throwaway encrypt+decrypt round trip: a fresh
+    // BiometricPrompt in biometric mode, or the already-unlocked session DEK
+    // in PIN mode - identical to how any other secret is unlocked.
+    private suspend fun confirmPresence(cipherManager: CipherManager): Boolean {
+        val marker = cipherManager.encryptData(PRESENCE_CHECK_MARKER)
+        return cipherManager.decryptData(marker.encryptedBody, marker.iv).isSuccess
+    }
+
+    private fun revealStoredCode(cipherManager: CipherManager) = withBusy {
+        if (!confirmPresence(cipherManager)) {
+            Timber.w("BackupViewModel: revealStoredCode cancelled - presence not confirmed")
+            return@withBusy true // user declined/cancelled the prompt - not an error, nothing to show
+        }
         val result = backupManager.revealStoredCode()
         result.onSuccess { code ->
             Timber.d("BackupViewModel: revealStoredCode succeeded")

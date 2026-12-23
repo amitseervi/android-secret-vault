@@ -5,13 +5,21 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.rignis.auth.domain.AppLockManager
+import com.rignis.mysecrets.nav.AppDestination
 import com.rignis.mysecrets.nav.AppNavigation
 import com.rignis.mysecrets.ui.theme.AppTheme
 import com.rignis.store.api.SettingsRepository
 import com.rignis.store.api.UserThemePreference
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.android.scope.AndroidScopeComponent
 import org.koin.androidx.scope.activityScope
 import org.koin.compose.ComposeContextWrapper
@@ -22,6 +30,12 @@ import org.koin.core.scope.Scope
 
 class MainActivity : FragmentActivity(), AndroidScopeComponent {
     override val scope: Scope by activityScope()
+    private val appLockManager: AppLockManager by inject()
+
+    // Resolved once, before the first frame, so the app never flashes Home
+    // before onboarding when no lock is configured yet - the splash screen
+    // stays up (see setKeepOnScreenCondition below) until this is non-null.
+    private var startDestination by mutableStateOf<String?>(null)
 
     @OptIn(KoinInternalApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,7 +49,14 @@ class MainActivity : FragmentActivity(), AndroidScopeComponent {
                 setRecentsScreenshotEnabled(false)
             }
         }
-        installSplashScreen()
+        installSplashScreen().setKeepOnScreenCondition { startDestination == null }
+        lifecycleScope.launch {
+            startDestination = if (appLockManager.isLockConfigured()) {
+                AppDestination.Home.route
+            } else {
+                AppDestination.Onboarding.route
+            }
+        }
 
         setContent {
             CompositionLocalProvider(LocalKoinScope provides ComposeContextWrapper(scope)) {
@@ -44,7 +65,7 @@ class MainActivity : FragmentActivity(), AndroidScopeComponent {
                     UserThemePreference.SYSTEM
                 )
                 AppTheme(themeState.value) {
-                    AppNavigation()
+                    startDestination?.let { AppNavigation(startDestination = it) }
                 }
             }
 
