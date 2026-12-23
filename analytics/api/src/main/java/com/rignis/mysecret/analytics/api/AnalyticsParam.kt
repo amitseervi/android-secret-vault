@@ -29,4 +29,10 @@ sealed interface AnalyticsParam {
     object ConflictResolutionValue : AnalyticsParam {
         override val name: String = "conflict_resolution"
     }
+
+    // BIOMETRIC | PIN | PATTERN (LockMethod's enum name) - which unlock
+    // method the user chose during onboarding, never the PIN/pattern itself.
+    object LockMethodValue : AnalyticsParam {
+        override val name: String = "lock_method"
+    }
 }

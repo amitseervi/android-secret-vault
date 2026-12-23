@@ -13,6 +13,7 @@ import com.rignis.backup.api.WrongBackupPasswordException
 import com.rignis.core.base.BaseViewModel
 import com.rignis.mysecret.analytics.api.Analytics
 import com.rignis.mysecret.analytics.api.AnalyticsEvent
+import com.rignis.mysecret.analytics.api.AnalyticsParam
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -130,9 +131,19 @@ class OnboardingViewModel(
             is BackupState.NotConfigured -> revealBackupKey()
             is BackupState.NeedsAccount -> _state.update { it.copy(step = OnboardingStep.ConnectGoogle, pin = "", pinConfirm = "") }
             else -> {
-                analytics.logEvent(AnalyticsEvent.OnboardingCompleted) {}
+                logOnboardingCompleted()
                 _state.update { it.copy(step = OnboardingStep.Done, pin = "", pinConfirm = "") }
             }
+        }
+    }
+
+    // Read back from AppLockManager rather than threading the choice through
+    // OnboardingState - this is always the source of truth, and stays
+    // correct even if a step is skipped (see proceedAfterLockConfigured).
+    private suspend fun logOnboardingCompleted() {
+        val method = appLockManager.currentLockMethod()
+        analytics.logEvent(AnalyticsEvent.OnboardingCompleted) {
+            param(AnalyticsParam.LockMethodValue, method?.name ?: "unknown")
         }
     }
 
@@ -224,7 +235,7 @@ class OnboardingViewModel(
         if (failure != null) return failure
 
         backupManager.syncNow(host, cipherManager, SyncTrigger.AFTER_UNLOCK)
-        analytics.logEvent(AnalyticsEvent.OnboardingCompleted) {}
+        logOnboardingCompleted()
         _state.update { it.copy(step = OnboardingStep.Done) }
         return null
     }
