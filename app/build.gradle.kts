@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -9,6 +10,21 @@ plugins {
     alias(libs.plugins.google.service)
     alias(libs.plugins.google.crashlytics)
 }
+
+// Release signing credentials live in local.properties (gitignored, never
+// committed) - falls back to environment variables so CI can sign a
+// release from secrets without a keystore ever touching the repo. Absent
+// entirely for anyone without release-signing access: the release build
+// type then just has no signingConfig assigned (same as before this block
+// existed), rather than failing their build.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun releaseSigningProp(key: String): String? = localProperties.getProperty(key) ?: System.getenv(key)
+
+val releaseStoreFile = releaseSigningProp("RELEASE_STORE_FILE")?.let { rootProject.file(it) }
 
 android {
     namespace = "com.rignis.mysecrets"
@@ -29,9 +45,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseSigningProp("RELEASE_STORE_PASSWORD")
+                keyAlias = releaseSigningProp("RELEASE_KEY_ALIAS")
+                keyPassword = releaseSigningProp("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
+            if (releaseStoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             buildConfigField("Boolean", "LOGGING_ENABLED", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
