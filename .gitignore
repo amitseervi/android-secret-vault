@@ -13,3 +13,4 @@ app/release
 /app/google-services.json
 *.jks
 *.keystore
+.vscode/settings.json
