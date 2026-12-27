@@ -38,6 +38,7 @@ import com.rignis.backup.api.BackupAuthHost
 import com.rignis.core.ui.R
 import com.rignis.core.ui.analytics.TrackScreen
 import com.rignis.core.ui.routes.backup.BackupKeyDisplay
+import com.rignis.core.ui.routes.backup.SegmentedCodeInput
 import com.rignis.core.ui.routes.backup.rememberBackupAuthHost
 import com.rignis.core.ui.routes.detail.ClipBoardHandler
 import com.rignis.core.ui.viewmodels.onboarding.OnboardingAction
@@ -214,12 +215,9 @@ private fun RestoreKeyEntryStep(
         stringResource(R.string.onboarding_restore_key_body)
     )
     Spacer(Modifier.height(24.dp))
-    OutlinedTextField(
+    SegmentedCodeInput(
         value = state.enteredCode,
-        onValueChange = { onAction(OnboardingAction.UpdateRestoreCode(it)) },
-        label = { Text(stringResource(R.string.backup_key_label)) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+        onValueChange = { onAction(OnboardingAction.UpdateRestoreCode(it)) }
     )
     Spacer(Modifier.height(16.dp))
     Button(
