@@ -23,12 +23,22 @@ import timber.log.Timber
 sealed interface OnboardingStep {
     data object ChooseLock : OnboardingStep
     data object PinEntry : OnboardingStep
-    data class BackupKeyReveal(val code: String) : OnboardingStep
+
+    // Shown right after lock setup, before any backup key ever exists -
+    // picking which Google account to use for backup comes first, so the
+    // key is only ever generated once we know whether that account already
+    // has one.
     data object ConnectGoogle : OnboardingStep
 
-    // The account already has a backup (alias is internal bookkeeping only -
-    // never shown to the user, who only ever sees "a backup already exists").
+    // The connected account already has a backup (alias is internal
+    // bookkeeping only - never shown to the user, who only ever sees "a
+    // backup already exists").
     data class RestoreKeyEntry(val alias: String) : OnboardingStep
+
+    // [replacing] = true means this key is about to replace (delete) an
+    // existing backup the user confirmed they don't have the key for, as
+    // opposed to minting a brand new one on an account with no backup yet.
+    data class BackupKeyReveal(val code: String, val alias: String, val replacing: Boolean) : OnboardingStep
     data object Done : OnboardingStep
 }
 
@@ -49,17 +59,17 @@ sealed interface OnboardingAction {
     data class UpdatePin(val value: String) : OnboardingAction
     data class UpdatePinConfirm(val value: String) : OnboardingAction
     data object SubmitPin : OnboardingAction
-    data object ConfirmBackupKeySaved : OnboardingAction
     data class ConnectGoogle(val host: BackupAuthHost, val cipherManager: CipherManager) : OnboardingAction
     data class UpdateRestoreCode(val value: String) : OnboardingAction
     data class SubmitRestoreCode(val host: BackupAuthHost, val cipherManager: CipherManager) : OnboardingAction
 
-    // Only reachable after the user explicitly confirms they don't have the
-    // key for the backup found on this account: permanently deletes it, then
-    // mints a fresh one in its place.
-    data class DeleteOldBackupAndStartFresh(val host: BackupAuthHost, val cipherManager: CipherManager) :
-        OnboardingAction
+    // Only reachable after the user explicitly confirms, from a confirm
+    // dialog, that they don't have the key for the backup found at
+    // ConnectGoogle - generates a fresh key and shows it (BackupKeyReveal
+    // with replacing = true) before anything on Drive is actually touched.
+    data object StartReplacingBackup : OnboardingAction
 
+    data class ConfirmBackupKeySaved(val host: BackupAuthHost, val cipherManager: CipherManager) : OnboardingAction
     data object DismissError : OnboardingAction
 }
 
@@ -79,11 +89,11 @@ class OnboardingViewModel(
             is OnboardingAction.UpdatePin -> _state.update { it.copy(pin = e.value) }
             is OnboardingAction.UpdatePinConfirm -> _state.update { it.copy(pinConfirm = e.value) }
             OnboardingAction.SubmitPin -> submitPin()
-            OnboardingAction.ConfirmBackupKeySaved -> confirmBackupKeySaved()
             is OnboardingAction.ConnectGoogle -> connectGoogle(e.host, e.cipherManager)
             is OnboardingAction.UpdateRestoreCode -> _state.update { it.copy(enteredCode = e.value) }
             is OnboardingAction.SubmitRestoreCode -> submitRestoreCode(e.host, e.cipherManager)
-            is OnboardingAction.DeleteOldBackupAndStartFresh -> deleteOldBackupAndStartFresh(e.host, e.cipherManager)
+            OnboardingAction.StartReplacingBackup -> startReplacingBackup()
+            is OnboardingAction.ConfirmBackupKeySaved -> confirmBackupKeySaved(e.host, e.cipherManager)
             OnboardingAction.DismissError -> _state.update { it.copy(failureReason = null) }
         }
     }
@@ -117,17 +127,17 @@ class OnboardingViewModel(
 
     // Lock setup (AppLockManager) and backup linking (BackupManager) are two
     // independent, separately-persisted pieces of state - a device that
-    // already had a backup linked before this onboarding flow existed (or
-    // any other reason the two got out of sync) must not try to generate and
-    // save a brand new backup key, which would fail with "an account is
-    // already linked" (BackupManagerImpl.saveBackupKey) or silently stomp an
-    // already-stored real key. Only a truly fresh device goes through the
-    // backup-key/Google-linking steps at all.
+    // already had a backup key saved before this onboarding flow existed
+    // (or any other reason the two got out of sync) carries that into
+    // ConnectGoogle too (see connectGoogle's NeedsAccount branch) rather
+    // than silently generating a second key. An account already fully
+    // linked skips straight to Done.
     private suspend fun proceedAfterLockConfigured() {
         backupManager.refreshState()
         when (backupManager.backupState.value) {
-            is BackupState.NotConfigured -> revealBackupKey()
-            is BackupState.NeedsAccount -> _state.update { it.copy(step = OnboardingStep.ConnectGoogle, pin = "", pinConfirm = "") }
+            is BackupState.NotConfigured, is BackupState.NeedsAccount ->
+                _state.update { it.copy(step = OnboardingStep.ConnectGoogle, pin = "", pinConfirm = "") }
+
             else -> {
                 logOnboardingCompleted()
                 _state.update { it.copy(step = OnboardingStep.Done, pin = "", pinConfirm = "") }
@@ -145,31 +155,28 @@ class OnboardingViewModel(
         }
     }
 
-    private fun revealBackupKey() {
-        val code = backupManager.generateBackupCode()
-        _state.update { it.copy(step = OnboardingStep.BackupKeyReveal(code), pin = "", pinConfirm = "") }
-    }
-
-    private fun confirmBackupKeySaved() = withBusy {
-        val code = (_state.value.step as? OnboardingStep.BackupKeyReveal)?.code
-            ?: return@withBusy OnboardingFailureReason.GENERIC
-        val result = backupManager.saveBackupKey(code.toCharArray())
-        result.onSuccess {
-            _state.update { it.copy(step = OnboardingStep.ConnectGoogle) }
-        }.onFailure { Timber.e(it, "OnboardingViewModel: saveBackupKey failed") }
-        if (result.isSuccess) null else OnboardingFailureReason.GENERIC
-    }
-
+    // Signs in and checks whether the chosen account already has a backup
+    // before any key is ever generated - a key is only shown once we know
+    // it won't be thrown away a moment later because a backup already
+    // exists under it.
     private fun connectGoogle(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
         val aliases = backupManager.listVaultAliases(host).getOrElse {
             Timber.e(it, "OnboardingViewModel: listVaultAliases failed")
             return@withBusy OnboardingFailureReason.GENERIC
         }
-        if (aliases.isEmpty()) {
-            finishLinking(host, DEFAULT_VAULT_ALIAS, cipherManager)
-        } else {
+        if (aliases.isNotEmpty()) {
             val alias = aliases.firstOrNull { it == DEFAULT_VAULT_ALIAS } ?: aliases.first()
             _state.update { it.copy(step = OnboardingStep.RestoreKeyEntry(alias), enteredCode = "") }
+            return@withBusy null
+        }
+        if (backupManager.backupState.value is BackupState.NeedsAccount) {
+            // A key was already saved before this onboarding run reached
+            // here (pre-existing device state) - mint with it instead of
+            // generating and showing a second key nobody asked to save.
+            finishLinking(host, DEFAULT_VAULT_ALIAS, cipherManager)
+        } else {
+            val code = backupManager.generateBackupCode()
+            _state.update { it.copy(step = OnboardingStep.BackupKeyReveal(code, DEFAULT_VAULT_ALIAS, replacing = false)) }
             null
         }
     }
@@ -187,21 +194,31 @@ class OnboardingViewModel(
         finishLinking(host, step.alias, cipherManager)
     }
 
-    // Only reachable after the user explicitly confirms they don't have the
-    // key for the backup found at connectGoogle - permanently deletes it on
-    // Drive, then mints a fresh vault from the code already saved back in
-    // the BackupKeyReveal step.
-    private fun deleteOldBackupAndStartFresh(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
-        val step = _state.value.step as? OnboardingStep.RestoreKeyEntry
-            ?: return@withBusy OnboardingFailureReason.GENERIC
-        val result = backupManager.deleteVaultAndLink(host, step.alias)
-        result.onFailure { Timber.e(it, "OnboardingViewModel: deleteVaultAndLink failed, alias=%s", step.alias) }
-        if (result.isFailure) return@withBusy OnboardingFailureReason.GENERIC
+    // Only reachable after the user explicitly confirms, from a confirm
+    // dialog, that they don't have the key for the backup found at
+    // connectGoogle - generates a fresh key and shows it before anything on
+    // Drive is touched (see confirmBackupKeySaved, which does the actual
+    // delete-and-replace once the user confirms they've saved this one).
+    private fun startReplacingBackup() {
+        val step = _state.value.step as? OnboardingStep.RestoreKeyEntry ?: return
+        val code = backupManager.generateBackupCode()
+        _state.update { it.copy(step = OnboardingStep.BackupKeyReveal(code, step.alias, replacing = true)) }
+    }
 
-        backupManager.syncNow(host, cipherManager, SyncTrigger.AFTER_UNLOCK)
-        logOnboardingCompleted()
-        _state.update { it.copy(step = OnboardingStep.Done) }
-        null
+    private fun confirmBackupKeySaved(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
+        val step = _state.value.step as? OnboardingStep.BackupKeyReveal
+            ?: return@withBusy OnboardingFailureReason.GENERIC
+        val result = if (step.replacing) {
+            backupManager.deleteVaultAndLinkAccount(host, step.code.toCharArray(), step.alias)
+        } else {
+            backupManager.generateKeyAndLinkAccount(host, step.code.toCharArray(), step.alias)
+        }
+        result.onFailure {
+            Timber.e(
+                it, "OnboardingViewModel: confirmBackupKeySaved failed, alias=%s replacing=%s", step.alias, step.replacing
+            )
+        }
+        afterLinked(result, host, cipherManager)
     }
 
     // Links the given alias (minting a fresh vault if it doesn't exist yet,
@@ -209,9 +226,13 @@ class OnboardingViewModel(
     // and pulls down any existing content before handing off to Home.
     private suspend fun finishLinking(host: BackupAuthHost, alias: String, cipherManager: CipherManager): OnboardingFailureReason? {
         val result = backupManager.linkAccount(host, alias)
-        result.onFailure { e ->
-            Timber.e(e, "OnboardingViewModel: linkAccount failed, alias=%s", alias)
-        }
+        result.onFailure { e -> Timber.e(e, "OnboardingViewModel: linkAccount failed, alias=%s", alias) }
+        return afterLinked(result, host, cipherManager)
+    }
+
+    private suspend fun afterLinked(
+        result: Result<String>, host: BackupAuthHost, cipherManager: CipherManager
+    ): OnboardingFailureReason? {
         val failure = result.exceptionOrNull()?.let {
             when (it) {
                 is WrongBackupPasswordException -> OnboardingFailureReason.WRONG_KEY

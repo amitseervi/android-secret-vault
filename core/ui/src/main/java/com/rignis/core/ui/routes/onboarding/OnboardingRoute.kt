@@ -47,10 +47,11 @@ import com.rignis.core.ui.viewmodels.onboarding.OnboardingStep
 import com.rignis.core.ui.viewmodels.onboarding.OnboardingViewModel
 import com.rignis.mysecret.analytics.api.Analytics
 
-// Mandatory, forward-only first-run flow: lock method -> backup key ->
-// Google account -> restore-or-create. No back navigation between steps
-// (see AppNavigation.kt's onComplete, which pops this whole route off the
-// back stack once Done is reached).
+// Mandatory, forward-only first-run flow: lock method -> Google account ->
+// restore-or-create (a backup key is only ever generated once we know
+// whether the connected account already has one). No back navigation
+// between steps (see AppNavigation.kt's onComplete, which pops this whole
+// route off the back stack once Done is reached).
 @Composable
 fun OnboardingRoute(
     viewModel: OnboardingViewModel,
@@ -80,9 +81,12 @@ fun OnboardingRoute(
             when (val step = state.step) {
                 OnboardingStep.ChooseLock -> ChooseLockStep(cipherManager, state, onAction)
                 OnboardingStep.PinEntry -> PinEntryStep(state, onAction)
-                is OnboardingStep.BackupKeyReveal -> BackupKeyRevealStep(step.code, state, onAction, clipBoardHandler)
                 OnboardingStep.ConnectGoogle -> ConnectGoogleStep(state, onAction, host, cipherManager)
                 is OnboardingStep.RestoreKeyEntry -> RestoreKeyEntryStep(state, onAction, host, cipherManager)
+                is OnboardingStep.BackupKeyReveal -> BackupKeyRevealStep(
+                    step.code, step.replacing, state, onAction, host, cipherManager, clipBoardHandler
+                )
+
                 OnboardingStep.Done -> Unit
             }
 
@@ -161,17 +165,26 @@ private fun PinEntryStep(state: OnboardingState, onAction: (OnboardingAction) ->
 
 @Composable
 private fun BackupKeyRevealStep(
-    code: String, state: OnboardingState, onAction: (OnboardingAction) -> Unit, clipBoardHandler: ClipBoardHandler
+    code: String,
+    replacing: Boolean,
+    state: OnboardingState,
+    onAction: (OnboardingAction) -> Unit,
+    host: BackupAuthHost,
+    cipherManager: CipherManager,
+    clipBoardHandler: ClipBoardHandler
 ) {
-    StepTitle(stringResource(R.string.onboarding_backup_key_title), stringResource(R.string.onboarding_backup_key_body))
+    StepTitle(
+        stringResource(if (replacing) R.string.onboarding_replace_key_title else R.string.onboarding_backup_key_title),
+        stringResource(if (replacing) R.string.onboarding_replace_key_body else R.string.onboarding_backup_key_body)
+    )
     Spacer(Modifier.height(24.dp))
     BackupKeyDisplay(code = code, onCopy = { clipBoardHandler.copyPassword(code) })
     Spacer(Modifier.height(16.dp))
     Button(
-        onClick = { onAction(OnboardingAction.ConfirmBackupKeySaved) },
+        onClick = { onAction(OnboardingAction.ConfirmBackupKeySaved(host, cipherManager)) },
         enabled = !state.isBusy,
         modifier = Modifier.fillMaxWidth()
-    ) { Text(stringResource(R.string.ive_saved_this_key)) }
+    ) { Text(stringResource(if (replacing) R.string.delete_old_backup_button else R.string.ive_saved_this_key)) }
 }
 
 @Composable
@@ -227,7 +240,7 @@ private fun RestoreKeyEntryStep(
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
-                    onAction(OnboardingAction.DeleteOldBackupAndStartFresh(host, cipherManager))
+                    onAction(OnboardingAction.StartReplacingBackup)
                 }) {
                     Text(stringResource(R.string.delete_old_backup_button))
                 }

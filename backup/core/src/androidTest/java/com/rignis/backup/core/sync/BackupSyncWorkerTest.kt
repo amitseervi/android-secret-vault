@@ -66,8 +66,6 @@ private class FakeBackupManager(private val report: SyncReport) : BackupManager 
     override suspend fun deleteVaultAndLinkAccount(
         host: BackupAuthHost, code: CharArray, alias: String
     ): Result<String> = Result.success("")
-
-    override suspend fun deleteVaultAndLink(host: BackupAuthHost, alias: String): Result<String> = Result.success("")
     override suspend fun unlockWithCode(host: BackupAuthHost, code: CharArray): Result<Unit> = Result.success(Unit)
     override fun lockBackupKey() = Unit
     override suspend fun revealStoredCode(): Result<CharArray> = Result.success(CharArray(0))

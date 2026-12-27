@@ -123,11 +123,13 @@
     <string name="onboarding_backup_key_title">Your backup key</string>
     <string name="onboarding_backup_key_body">We\'ve generated a backup key for you. It encrypts your cloud backup - save it somewhere safe before continuing.</string>
     <string name="onboarding_connect_google_title">Connect Google Drive</string>
-    <string name="onboarding_connect_google_body">Your secrets are backed up to your own Google Drive, end-to-end encrypted with the key you just saved.</string>
+    <string name="onboarding_connect_google_body">Choose the Google account to back up to. We\'ll check if it already has a backup before setting anything up.</string>
     <string name="onboarding_connect_google_action">Connect Google account</string>
     <string name="onboarding_restore_key_title">Restore your backup</string>
     <string name="onboarding_restore_key_body">This Google account already has a backup. Enter its key to restore your secrets.</string>
     <string name="onboarding_lost_key">I don\'t have this key</string>
+    <string name="onboarding_replace_key_title">Your new backup key</string>
+    <string name="onboarding_replace_key_body">Save this key somewhere safe. Confirming will permanently delete the old backup on this account and replace it with this one.</string>
     <string name="onboarding_error_pin_mismatch">PINs don\'t match.</string>
     <string name="onboarding_error_pin_invalid_length">PIN must be 4-6 digits.</string>
 </resources>

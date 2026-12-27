@@ -59,13 +59,6 @@ interface BackupManager {
         host: BackupAuthHost, code: CharArray, alias: String = DEFAULT_VAULT_ALIAS
     ): Result<String>
 
-    // Same destructive delete as deleteVaultAndLinkAccount, but for a caller
-    // that already has a key stored on-device (e.g. onboarding, which saves
-    // one via saveBackupKey before ever reaching Drive) - reuses that stored
-    // code instead of taking a new one, mirroring linkAccount vs
-    // generateKeyAndLinkAccount's existing split.
-    suspend fun deleteVaultAndLink(host: BackupAuthHost, alias: String = DEFAULT_VAULT_ALIAS): Result<String>
-
     // Manual fallback when the on-device stored code is missing, wrong, or
     // syncNow's automatic unlock failed for any other reason.
     suspend fun unlockWithCode(host: BackupAuthHost, code: CharArray): Result<Unit>

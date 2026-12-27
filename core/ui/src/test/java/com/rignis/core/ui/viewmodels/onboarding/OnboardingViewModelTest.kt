@@ -17,6 +17,7 @@ import com.rignis.backup.api.SyncIssue
 import com.rignis.backup.api.SyncReport
 import com.rignis.backup.api.SyncStatus
 import com.rignis.backup.api.SyncTrigger
+import com.rignis.backup.api.VaultAlreadyExistsException
 import com.rignis.backup.api.WrongBackupPasswordException
 import com.rignis.mysecret.analytics.api.Analytics
 import com.rignis.mysecret.analytics.api.AnalyticsEvent
@@ -59,8 +60,8 @@ private class FakeAppLockManager : AppLockManager {
     override fun lockSession() {}
 }
 
-// A fresh vault is "minted" the first time its alias is linked with no
-// matching entry yet - mirrors BackupManagerImpl.connectLocked's real
+// A fresh vault is "minted" the first time its alias is linked/created with
+// no matching entry yet - mirrors BackupManagerImpl.connectLocked's real
 // mint-vs-validate behavior closely enough for this ViewModel's branching.
 private class FakeBackupManager : BackupManager {
     override val backupState = MutableStateFlow<BackupState>(BackupState.NotConfigured)
@@ -73,7 +74,8 @@ private class FakeBackupManager : BackupManager {
     var aliasesOnAccount: List<String> = emptyList()
     val mintedVaults = mutableMapOf<String, String>()
     val linkAccountCalls = mutableListOf<String>()
-    val deleteVaultAndLinkCalls = mutableListOf<String>()
+    val generateKeyAndLinkAccountCalls = mutableListOf<String>()
+    val deleteVaultAndLinkAccountCalls = mutableListOf<String>()
     var syncNowCalls = 0
 
     override suspend fun refreshState() {}
@@ -100,17 +102,22 @@ private class FakeBackupManager : BackupManager {
 
     override suspend fun generateKeyAndLinkAccount(
         host: BackupAuthHost, code: CharArray, alias: String
-    ): Result<String> = error("not used by OnboardingViewModel")
+    ): Result<String> {
+        generateKeyAndLinkAccountCalls.add(alias)
+        if (mintedVaults.containsKey(alias)) return Result.failure(VaultAlreadyExistsException())
+        savedKey = String(code)
+        mintedVaults[alias] = savedKey.orEmpty()
+        return Result.success("test@example.com")
+    }
 
     override suspend fun listVaultAliases(host: BackupAuthHost): Result<List<String>> =
         Result.success(aliasesOnAccount)
 
     override suspend fun deleteVaultAndLinkAccount(
         host: BackupAuthHost, code: CharArray, alias: String
-    ): Result<String> = error("not used by OnboardingViewModel")
-
-    override suspend fun deleteVaultAndLink(host: BackupAuthHost, alias: String): Result<String> {
-        deleteVaultAndLinkCalls.add(alias)
+    ): Result<String> {
+        deleteVaultAndLinkAccountCalls.add(alias)
+        savedKey = String(code)
         mintedVaults[alias] = savedKey.orEmpty()
         return Result.success("test@example.com")
     }
@@ -182,11 +189,11 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun selectBiometric_configuresLockAndRevealsBackupKey() = runTest {
+    fun selectBiometric_configuresLockAndMovesToConnectGoogle() = runTest {
         viewModel.onAction(OnboardingAction.SelectBiometric)
 
         assertTrue(appLockManager.configured)
-        assertEquals(OnboardingStep.BackupKeyReveal(backupManager.generatedCode), viewModel.state.value.step)
+        assertEquals(OnboardingStep.ConnectGoogle, viewModel.state.value.step)
     }
 
     @Test
@@ -202,22 +209,22 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun submitPin_matchingPin_configuresLockAndRevealsBackupKey() = runTest {
+    fun submitPin_matchingPin_configuresLockAndMovesToConnectGoogle() = runTest {
         viewModel.onAction(OnboardingAction.SelectPin)
         viewModel.onAction(OnboardingAction.UpdatePin("1234"))
         viewModel.onAction(OnboardingAction.UpdatePinConfirm("1234"))
         viewModel.onAction(OnboardingAction.SubmitPin)
 
         assertTrue(appLockManager.configured)
-        assertEquals(OnboardingStep.BackupKeyReveal(backupManager.generatedCode), viewModel.state.value.step)
+        assertEquals(OnboardingStep.ConnectGoogle, viewModel.state.value.step)
     }
 
     // A device that already had a backup linked before onboarding existed
     // (or any other reason the two independent states got out of sync) must
-    // skip straight to Done once the lock is set, instead of generating a
-    // new key and failing on BackupManagerImpl's "account already linked".
+    // skip straight to Done once the lock is set, instead of trying to pick
+    // a Google account and generate a key all over again.
     @Test
-    fun selectBiometric_accountAlreadyLinked_skipsBackupKeyStepEntirely() = runTest {
+    fun selectBiometric_accountAlreadyLinked_skipsStraightToDone() = runTest {
         backupManager.backupState.value = BackupState.Ready("test@example.com", 0L)
 
         viewModel.onAction(OnboardingAction.SelectBiometric)
@@ -226,37 +233,49 @@ class OnboardingViewModelTest {
         assertEquals(OnboardingStep.Done, viewModel.state.value.step)
     }
 
-    // A stored key with no account linked yet must not be clobbered by a
-    // freshly generated one either - skip straight to the Google-link step.
     @Test
-    fun selectBiometric_keyAlreadySavedButNoAccountLinked_skipsToConnectGoogle() = runTest {
-        backupManager.backupState.value = BackupState.NeedsAccount
-
-        viewModel.onAction(OnboardingAction.SelectBiometric)
-
-        assertTrue(appLockManager.configured)
-        assertEquals(OnboardingStep.ConnectGoogle, viewModel.state.value.step)
-    }
-
-    @Test
-    fun connectGoogle_noExistingVaults_autoCreatesDefaultAliasAndFinishes() = runTest {
+    fun connectGoogle_noExistingVaults_showsBackupKeyRevealThenFinishesOnConfirm() = runTest {
         backupManager.aliasesOnAccount = emptyList()
         viewModel.onAction(OnboardingAction.SelectBiometric)
-        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
+
+        viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
+
+        assertEquals(
+            OnboardingStep.BackupKeyReveal(backupManager.generatedCode, "default", replacing = false),
+            viewModel.state.value.step
+        )
+        assertTrue(backupManager.generateKeyAndLinkAccountCalls.isEmpty())
+
+        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved(fakeHost, fakeCipherManager))
+
+        assertEquals(listOf("default"), backupManager.generateKeyAndLinkAccountCalls)
+        assertEquals(1, backupManager.syncNowCalls)
+        assertEquals(OnboardingStep.Done, viewModel.state.value.step)
+        assertTrue(analytics.loggedEvents.contains(AnalyticsEvent.OnboardingCompleted))
+    }
+
+    // A key saved before this onboarding run reached ConnectGoogle (e.g.
+    // pre-existing device state) must be reused as-is, never silently
+    // replaced by a freshly generated one the user never asked to save.
+    @Test
+    fun connectGoogle_keyAlreadySavedNoExistingVault_mintsWithStoredKeyWithoutRevealing() = runTest {
+        backupManager.backupState.value = BackupState.NeedsAccount
+        backupManager.savedKey = "ALREADY-SAVED-CODE"
+        backupManager.aliasesOnAccount = emptyList()
+        viewModel.onAction(OnboardingAction.SelectBiometric)
+        assertEquals(OnboardingStep.ConnectGoogle, viewModel.state.value.step)
 
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
 
         assertEquals(listOf("default"), backupManager.linkAccountCalls)
-        assertEquals(1, backupManager.syncNowCalls)
+        assertTrue(backupManager.generateKeyAndLinkAccountCalls.isEmpty())
         assertEquals(OnboardingStep.Done, viewModel.state.value.step)
-        assertTrue(analytics.loggedEvents.contains(AnalyticsEvent.OnboardingCompleted))
     }
 
     @Test
     fun connectGoogle_existingVault_showsRestoreKeyEntryPreferringDefaultAlias() = runTest {
         backupManager.aliasesOnAccount = listOf("work", "default")
         viewModel.onAction(OnboardingAction.SelectBiometric)
-        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
 
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
 
@@ -269,7 +288,6 @@ class OnboardingViewModelTest {
         backupManager.mintedVaults["work"] = "REAL-CODE"
         backupManager.aliasesOnAccount = listOf("work")
         viewModel.onAction(OnboardingAction.SelectBiometric)
-        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
 
         viewModel.onAction(OnboardingAction.UpdateRestoreCode("WRONG-CODE"))
@@ -285,7 +303,6 @@ class OnboardingViewModelTest {
         backupManager.mintedVaults["work"] = "REAL-CODE"
         backupManager.aliasesOnAccount = listOf("work")
         viewModel.onAction(OnboardingAction.SelectBiometric)
-        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
 
         viewModel.onAction(OnboardingAction.UpdateRestoreCode("REAL-CODE"))
@@ -295,21 +312,26 @@ class OnboardingViewModelTest {
         assertEquals(1, backupManager.syncNowCalls)
     }
 
-    // The user confirmed they don't have the key for the backup found at
-    // ConnectGoogle - this deletes it and mints a fresh one from the code
-    // already saved back in the BackupKeyReveal step, instead of asking the
-    // user to invent a name for a second backup.
+    // The user confirmed (via a confirm dialog in the UI) they don't have
+    // the key for the backup found at ConnectGoogle - a fresh key is
+    // generated and shown first; only confirming that one actually deletes
+    // the old backup and mints a new one in its place.
     @Test
-    fun deleteOldBackupAndStartFresh_deletesExistingVaultAndFinishes() = runTest {
+    fun startReplacingBackup_thenConfirm_deletesExistingVaultAndFinishes() = runTest {
         backupManager.mintedVaults["default"] = "OLD-CODE-NOBODY-HAS"
         backupManager.aliasesOnAccount = listOf("default")
         viewModel.onAction(OnboardingAction.SelectBiometric)
-        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
 
-        viewModel.onAction(OnboardingAction.DeleteOldBackupAndStartFresh(fakeHost, fakeCipherManager))
+        viewModel.onAction(OnboardingAction.StartReplacingBackup)
 
-        assertEquals(listOf("default"), backupManager.deleteVaultAndLinkCalls)
+        val revealStep = viewModel.state.value.step
+        assertTrue(revealStep is OnboardingStep.BackupKeyReveal && revealStep.replacing)
+        assertTrue(backupManager.deleteVaultAndLinkAccountCalls.isEmpty())
+
+        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved(fakeHost, fakeCipherManager))
+
+        assertEquals(listOf("default"), backupManager.deleteVaultAndLinkAccountCalls)
         assertEquals(OnboardingStep.Done, viewModel.state.value.step)
         assertEquals(1, backupManager.syncNowCalls)
     }
