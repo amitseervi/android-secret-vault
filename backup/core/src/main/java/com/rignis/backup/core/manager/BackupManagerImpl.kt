@@ -143,9 +143,10 @@ class BackupManagerImpl(
     ): Result<String> = mutex.withLock {
         ensureStateRestored()
         Timber.d("BackupManagerImpl: deleteVaultAndLinkAccount started")
-        if (syncDataStore.backupSettings()?.storedCode != null) {
-            return@withLock Result.failure(IllegalStateException("A backup key is already stored"))
-        }
+        // Unlike generateKeyAndLinkAccount, a code already being stored here
+        // is expected, not an error - the whole point of this method is to
+        // forcibly overwrite whatever key (if any) was stored before, along
+        // with the vault it belonged to.
         runCatching { codeStore.store(code) }.onFailure {
             Timber.e(it, "BackupManagerImpl: deleteVaultAndLinkAccount could not store the key")
             return@withLock Result.failure(it)
