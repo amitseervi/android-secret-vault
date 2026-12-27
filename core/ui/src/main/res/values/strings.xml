@@ -86,7 +86,7 @@
     <string name="cloud_backup_connected_as">Connected as %s</string>
     <string name="last_synced_at">Last synced %s</string>
     <string name="last_synced_never">Never synced yet</string>
-    <string name="back_up_now">Back up now</string>
+    <string name="back_up_now">Sync now</string>
     <string name="not_backed_up_count">%d secret(s) not yet backed up</string>
     <string name="view_sync_issues">View sync issues (%d)</string>
     <string name="show_my_backup_key">Show my backup key</string>

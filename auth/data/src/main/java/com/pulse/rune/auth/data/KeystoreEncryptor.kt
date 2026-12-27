@@ -19,11 +19,13 @@ class KeystoreEncryptor {
 
     private val keyAlias = resolveKeyAlias()
 
-    init {
-        generateKey(keyAlias)
-    }
-
+    // The key is created on first use, never at construction: in release
+    // builds it requires user authentication, which Android refuses to set
+    // up on a device without a secure lock screen (IllegalStateException).
+    // Creating it eagerly here crashed the app at startup on such devices -
+    // including PIN-mode users, who never need this key at all.
     fun encrypt(data: ByteArray): EncryptedData {
+        generateKey(keyAlias)
         val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getSecretKey(keyAlias))
         return EncryptedData(cipher.doFinal(data), cipher.iv)
