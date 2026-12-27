@@ -97,7 +97,8 @@ class BackupManagerImpl(
         if (syncDataStore.backupSettings()?.accountEmail != null) {
             return@withLock Result.failure(IllegalStateException("An account is already linked"))
         }
-        runCatching { codeStore.store(code) }.onSuccess {
+        val normalized = code.normalizedCode()
+        runCatching { codeStore.store(normalized) }.onSuccess {
             _backupState.value = BackupState.NeedsAccount
             Timber.d("BackupManagerImpl: saveBackupKey succeeded")
         }.onFailure { Timber.e(it, "BackupManagerImpl: saveBackupKey failed") }
@@ -125,14 +126,15 @@ class BackupManagerImpl(
         if (syncDataStore.backupSettings()?.storedCode != null) {
             return@withLock Result.failure(IllegalStateException("A backup key is already stored"))
         }
+        val normalized = code.normalizedCode()
         // The key is made durable on-device before anything is written to
         // Drive, so a vault is never created for a key that exists nowhere
         // on this device.
-        runCatching { codeStore.store(code) }.onFailure {
+        runCatching { codeStore.store(normalized) }.onFailure {
             Timber.e(it, "BackupManagerImpl: generateKeyAndLinkAccount could not store the key")
             return@withLock Result.failure(it)
         }
-        connectLocked(host, code, alias, createOnly = true).onFailure {
+        connectLocked(host, normalized, alias, createOnly = true).onFailure {
             codeStore.clear()
             _backupState.value = BackupState.NotConfigured
         }
@@ -147,7 +149,8 @@ class BackupManagerImpl(
         // is expected, not an error - the whole point of this method is to
         // forcibly overwrite whatever key (if any) was stored before, along
         // with the vault it belonged to.
-        runCatching { codeStore.store(code) }.onFailure {
+        val normalized = code.normalizedCode()
+        runCatching { codeStore.store(normalized) }.onFailure {
             Timber.e(it, "BackupManagerImpl: deleteVaultAndLinkAccount could not store the key")
             return@withLock Result.failure(it)
         }
@@ -162,7 +165,7 @@ class BackupManagerImpl(
             codeStore.clear()
             return@withLock Result.failure(it)
         }
-        connectLocked(host, code, alias, createOnly = true).onFailure {
+        connectLocked(host, normalized, alias, createOnly = true).onFailure {
             codeStore.clear()
             _backupState.value = BackupState.NotConfigured
         }
@@ -253,13 +256,16 @@ class BackupManagerImpl(
         val token = cachedAccessToken
             ?: return Result.failure(IllegalStateException("Reauthorize via sync or linkAccount first"))
 
-        val unlocked = vaultMetaStore.unlockWithPassword(token, settings.alias ?: DEFAULT_VAULT_ALIAS, code).getOrElse {
+        val normalized = code.normalizedCode()
+        val unlocked = vaultMetaStore.unlockWithPassword(
+            token, settings.alias ?: DEFAULT_VAULT_ALIAS, normalized
+        ).getOrElse {
             Timber.e(it, "BackupManagerImpl: unlockWithCode failed")
             return Result.failure(it)
         }
         keyHolder.unlock(unlocked.derivedKey.keyBytes, unlocked.keyEpoch)
         syncDataStore.clearStaleEpochBlobs(unlocked.keyEpoch)
-        codeStore.store(code)
+        codeStore.store(normalized)
         syncDataStore.saveBackupSettings(settings.copy(keyEpoch = unlocked.keyEpoch))
         _backupState.value = BackupState.Ready(settings.email, settings.lastSyncAt ?: 0L)
         Timber.d("BackupManagerImpl: unlockWithCode succeeded")
@@ -293,11 +299,13 @@ class BackupManagerImpl(
 
         Timber.d("BackupManagerImpl: changeBackupKey started")
         val alias = settings.alias ?: DEFAULT_VAULT_ALIAS
-        vaultMetaStore.unlockWithPassword(token, alias, oldCode).getOrElse {
+        val normalizedOld = oldCode.normalizedCode()
+        val normalizedNew = newCode.normalizedCode()
+        vaultMetaStore.unlockWithPassword(token, alias, normalizedOld).getOrElse {
             Timber.e(it, "BackupManagerImpl: changeBackupKey old code did not validate")
             return@withLock Result.failure(it)
         }
-        val unlocked = vaultMetaStore.setPassword(token, alias, newCode).getOrElse {
+        val unlocked = vaultMetaStore.setPassword(token, alias, normalizedNew).getOrElse {
             Timber.e(it, "BackupManagerImpl: changeBackupKey setPassword failed")
             return@withLock Result.failure(it)
         }
@@ -307,7 +315,7 @@ class BackupManagerImpl(
         // full re-push (opportunistic, as each secret is reopened; never a
         // bulk decrypt) rather than leaving old backups permanently unreadable.
         syncDataStore.bumpAllVersionsForRekey()
-        codeStore.store(newCode)
+        codeStore.store(normalizedNew)
         syncDataStore.saveBackupSettings(settings.copy(keyEpoch = unlocked.keyEpoch))
         _backupState.value = BackupState.Ready(settings.email, settings.lastSyncAt ?: 0L)
         Timber.d("BackupManagerImpl: changeBackupKey succeeded")
@@ -527,6 +535,15 @@ class BackupManagerImpl(
     private val BackupSettings.email: String get() = checkNotNull(accountEmail)
 
     private fun emptyReport(failed: Int = 0) = SyncReport(0, 0, 0, failed, 0, System.currentTimeMillis())
+
+    // Every code-accepting method normalizes through here before it's used
+    // as a password or stored - the KDF treats every character (including
+    // the hyphens) as part of the password, so a code the user typed
+    // without them, in the wrong case, or with stray whitespace would
+    // otherwise never match the vault it actually belongs to, even though
+    // it's the "right" key. No-op for a code that's already canonical
+    // (e.g. fresh from generateBackupCode()).
+    private fun CharArray.normalizedCode(): CharArray = BackupCodeGenerator.normalize(String(this)).toCharArray()
 
     private fun Throwable.toSafeMessage(): String = when (this) {
         is DriveException.NetworkFailure -> "network_error"
