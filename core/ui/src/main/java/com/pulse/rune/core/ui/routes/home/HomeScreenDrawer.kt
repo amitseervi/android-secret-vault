@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +39,7 @@ fun HomeScreenDrawer(
     navigateToSetting: () -> Unit,
     navigateToAbout: () -> Unit,
     navigateToOss: () -> Unit,
+    showBackupWarning: Boolean = false,
     content: @Composable (modifier: Modifier, openDrawer: () -> Unit) -> Unit
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -64,6 +66,15 @@ fun HomeScreenDrawer(
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.settings)) },
                     icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                    badge = if (showBackupWarning) {
+                        {
+                            Icon(
+                                Icons.Outlined.Warning,
+                                contentDescription = stringResource(R.string.backup_not_linked_drawer_description),
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else null,
                     selected = false,
                     onClick = navigateToSetting,
                     modifier = Modifier.padding(horizontal = 12.dp)

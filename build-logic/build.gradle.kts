@@ -19,3 +19,9 @@ repositories {
     google()
     mavenCentral()
 }
+
+dependencies {
+    // Only for the androidComponents API the licence plugin hooks into -
+    // the consuming project already supplies AGP at runtime.
+    compileOnly(libs.android.gradle.plugin)
+}

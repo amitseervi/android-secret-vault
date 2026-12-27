@@ -46,8 +46,18 @@ data class BackupPageState(
     // Set only when generateKeyAndLinkAccount fails with VAULT_ALREADY_EXISTS -
     // the code the user already saved, kept around so DeleteOldBackupAndRetry
     // can reuse it without making the user generate (and re-save) a new key.
-    val pendingReplaceCode: String? = null
-)
+    val pendingReplaceCode: String? = null,
+    // False until BackupManager has restored its persisted state - without
+    // it the default NotConfigured would flash an "unlinked" warning on
+    // every launch for users who do have a backup account linked.
+    val isStateLoaded: Boolean = false
+) {
+    // True when no Google account is linked, i.e. secrets exist only on this
+    // device and would be lost with it.
+    val showNoBackupWarning: Boolean
+        get() = isStateLoaded &&
+            (backupState == BackupState.NotConfigured || backupState == BackupState.NeedsAccount)
+}
 
 enum class BackupFailureReason { WRONG_KEY, VAULT_ALREADY_EXISTS }
 
@@ -122,7 +132,10 @@ class BackupViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupPageState())
 
     init {
-        viewModelScope.launch { backupManager.refreshState() }
+        viewModelScope.launch {
+            backupManager.refreshState()
+            _local.update { it.copy(isStateLoaded = true) }
+        }
     }
 
     override fun onAction(e: BackupPageAction) {

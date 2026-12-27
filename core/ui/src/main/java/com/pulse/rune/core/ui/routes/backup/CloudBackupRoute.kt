@@ -98,6 +98,18 @@ fun CloudBackupRoute(
                 .verticalScroll(rememberScrollState())
                 .fillMaxSize()
         ) {
+            if (state.isBusy) {
+                BusyIndicator(
+                    stringResource(
+                        when (state.backupState) {
+                            BackupState.NotConfigured, BackupState.NeedsAccount -> R.string.backup_progress_connecting
+                            is BackupState.Ready -> R.string.sync_in_progress
+                            else -> R.string.backup_progress_working
+                        }
+                    )
+                )
+                Spacer(Modifier.height(16.dp))
+            }
             when (val backupState = state.backupState) {
                 BackupState.NotConfigured -> SetUpKeyContent(state, onAction, host)
                 BackupState.NeedsAccount -> NeedsAccountContent(state, onAction, host)
@@ -170,6 +182,8 @@ private fun SetUpKeyContent(
         title = stringResource(R.string.cloud_backup_not_connected_title),
         body = stringResource(R.string.cloud_backup_not_connected_body)
     )
+    Spacer(Modifier.height(16.dp))
+    HowBackupWorksCard()
     Spacer(Modifier.height(16.dp))
     CodeEntryCard(
         title = stringResource(R.string.enter_existing_backup_key),

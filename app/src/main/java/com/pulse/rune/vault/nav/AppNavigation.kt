@@ -13,10 +13,12 @@ import com.pulse.rune.auth.domain.CipherManager
 import com.pulse.rune.core.ui.routes.about.AboutRoute
 import com.pulse.rune.core.ui.routes.backup.CloudBackupRoute
 import com.pulse.rune.core.ui.routes.backup.SyncIssuesRoute
+import com.pulse.rune.core.ui.routes.backup.rememberShowBackupWarning
 import com.pulse.rune.core.ui.routes.detail.DetailRoute
 import com.pulse.rune.core.ui.routes.devoptions.DeveloperOptionsRoute
 import com.pulse.rune.core.ui.routes.home.HomeRoute
 import com.pulse.rune.core.ui.routes.home.HomeScreenDrawer
+import com.pulse.rune.core.ui.routes.licenses.LicensesRoute
 import com.pulse.rune.core.ui.routes.onboarding.OnboardingRoute
 import com.pulse.rune.core.ui.routes.settings.SettingsRoute
 import com.pulse.rune.core.ui.routes.unlock.UnlockPinRoute
@@ -67,16 +69,17 @@ fun AppNavigation(
 
         composable(AppDestination.Home.route) {
             val viewModel: HomeViewModel = koinViewModel()
-            HomeScreenDrawer(navigateToSetting = {
+            val homeBackupViewModel: BackupViewModel = koinViewModel()
+            HomeScreenDrawer(showBackupWarning = rememberShowBackupWarning(homeBackupViewModel), navigateToSetting = {
                 navController.navigate(AppDestination.Setting.route)
             }, navigateToAbout = {
                 navController.navigate(AppDestination.About.route)
             }, navigateToOss = {
-
+                navController.navigate(AppDestination.OpenSourceLicences.route)
             }) { modifier, openDrawer ->
                 HomeRoute(
                     viewModel,
-                    backupViewModel = koinViewModel<BackupViewModel>(),
+                    backupViewModel = homeBackupViewModel,
                     cipherManager = koinInject(),
                     navigateToAddSecret = {
                         navController.navigate("detail")
@@ -115,13 +118,18 @@ fun AppNavigation(
             AboutRoute({ navController.navigateUp() }, koinInject(), koinInject())
         }
 
+        composable(AppDestination.OpenSourceLicences.route) {
+            LicensesRoute({ navController.navigateUp() }, koinInject())
+        }
+
         composable(AppDestination.Setting.route) {
             val settingViewModel: SettingsViewModel = koinViewModel()
+            val settingsBackupViewModel: BackupViewModel = koinViewModel()
             SettingsRoute(settingViewModel, {
                 navController.navigateUp()
             }, koinInject(), onNavigateToCloudBackup = {
                 navController.navigate(AppDestination.CloudBackup.route)
-            }, isDebugBuild = BuildConfig.DEBUG, onNavigateToDeveloperOptions = {
+            }, showBackupWarning = rememberShowBackupWarning(settingsBackupViewModel), isDebugBuild = BuildConfig.DEBUG, onNavigateToDeveloperOptions = {
                 navController.navigate(AppDestination.DeveloperOptions.route)
             })
         }

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -60,6 +62,7 @@ import com.pulse.rune.core.ui.R
 import com.pulse.rune.core.ui.analytics.TrackScreen
 import com.pulse.rune.core.ui.routes.backup.AutoSyncOnOpenEffect
 import com.pulse.rune.core.ui.routes.backup.rememberBackupAuthHost
+import com.pulse.rune.core.ui.routes.backup.rememberShowBackupWarning
 import com.pulse.rune.core.ui.viewmodels.backup.BackupViewModel
 import com.pulse.rune.core.ui.viewmodels.home.HomePageEvent
 import com.pulse.rune.core.ui.viewmodels.home.HomePageState
@@ -99,7 +102,8 @@ fun HomeRoute(
     AutoSyncOnOpenEffect(backupViewModel, cipherManager, backupAuthHost)
 
     val state = viewModel.state.collectAsStateWithLifecycle()
-    HomeScreen(state, viewModel::onAction, navigateToAddSecret, openDetailPage, openDrawer)
+    val showBackupWarning = rememberShowBackupWarning(backupViewModel)
+    HomeScreen(state, viewModel::onAction, navigateToAddSecret, openDetailPage, openDrawer, showBackupWarning)
 
 }
 
@@ -110,14 +114,21 @@ private fun HomeScreen(
     onAction: (HomePageEvent) -> Unit,
     navigateToAddSecret: () -> Unit,
     openDetailPage: (id: String) -> Unit,
-    openDrawer: () -> Unit
+    openDrawer: () -> Unit,
+    showBackupWarning: Boolean
 ) {
     Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
         TopAppBar(title = {
             Text(stringResource(R.string.top_app_bar_title))
         }, navigationIcon = {
             IconButton(onClick = openDrawer) {
-                Icon(Icons.Default.Menu, "Drawer Menu")
+                BadgedBox(badge = {
+                    if (showBackupWarning) {
+                        Badge(containerColor = MaterialTheme.colorScheme.error)
+                    }
+                }) {
+                    Icon(Icons.Default.Menu, "Drawer Menu")
+                }
             }
         }, colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,

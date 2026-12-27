@@ -38,6 +38,8 @@ import com.pulse.rune.backup.api.BackupAuthHost
 import com.pulse.rune.core.ui.R
 import com.pulse.rune.core.ui.analytics.TrackScreen
 import com.pulse.rune.core.ui.routes.backup.BackupKeyDisplay
+import com.pulse.rune.core.ui.routes.backup.BusyIndicator
+import com.pulse.rune.core.ui.routes.backup.HowBackupWorksCard
 import com.pulse.rune.core.ui.routes.backup.SegmentedCodeInput
 import com.pulse.rune.core.ui.routes.backup.rememberBackupAuthHost
 import com.pulse.rune.core.ui.routes.detail.ClipBoardHandler
@@ -89,6 +91,19 @@ fun OnboardingRoute(
                 )
 
                 OnboardingStep.Done -> Unit
+            }
+
+            if (state.isBusy) {
+                val message = when (state.step) {
+                    OnboardingStep.ConnectGoogle -> R.string.backup_progress_connecting
+                    is OnboardingStep.RestoreKeyEntry -> R.string.backup_progress_restoring
+                    is OnboardingStep.BackupKeyReveal -> R.string.backup_progress_setting_up
+                    else -> null
+                }
+                if (message != null) {
+                    Spacer(Modifier.height(16.dp))
+                    BusyIndicator(stringResource(message))
+                }
             }
 
             state.failureReason?.let { reason ->
@@ -199,6 +214,8 @@ private fun ConnectGoogleStep(
         enabled = !state.isBusy,
         modifier = Modifier.fillMaxWidth()
     ) { Text(stringResource(R.string.onboarding_connect_google_action)) }
+    Spacer(Modifier.height(24.dp))
+    HowBackupWorksCard()
 }
 
 @Composable
