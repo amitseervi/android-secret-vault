@@ -309,14 +309,9 @@ private fun CodeEntryCard(
         Column(modifier = Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            SegmentedCodeInput(
                 value = state.enteredCode,
-                onValueChange = { onAction(BackupPageAction.UpdateEnteredCode(it)) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
-                label = { Text(stringResource(R.string.backup_key_label)) },
-                singleLine = true
+                onValueChange = { onAction(BackupPageAction.UpdateEnteredCode(it)) }
             )
             Spacer(Modifier.height(12.dp))
             Button(

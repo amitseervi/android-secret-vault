@@ -70,6 +70,11 @@ sealed interface OnboardingAction {
     data object StartReplacingBackup : OnboardingAction
 
     data class ConfirmBackupKeySaved(val host: BackupAuthHost, val cipherManager: CipherManager) : OnboardingAction
+
+    // The user chose not to link a backup account for now; backup can still
+    // be set up later from Settings.
+    data object SkipBackup : OnboardingAction
+
     data object DismissError : OnboardingAction
 }
 
@@ -94,6 +99,11 @@ class OnboardingViewModel(
             is OnboardingAction.SubmitRestoreCode -> submitRestoreCode(e.host, e.cipherManager)
             OnboardingAction.StartReplacingBackup -> startReplacingBackup()
             is OnboardingAction.ConfirmBackupKeySaved -> confirmBackupKeySaved(e.host, e.cipherManager)
+            OnboardingAction.SkipBackup -> viewModelScope.launch {
+                logOnboardingCompleted()
+                _state.update { it.copy(step = OnboardingStep.Done, failureReason = null) }
+            }
+
             OnboardingAction.DismissError -> _state.update { it.copy(failureReason = null) }
         }
     }

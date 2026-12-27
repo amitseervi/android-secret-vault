@@ -214,6 +214,17 @@ private fun ConnectGoogleStep(
         enabled = !state.isBusy,
         modifier = Modifier.fillMaxWidth()
     ) { Text(stringResource(R.string.onboarding_connect_google_action)) }
+    Spacer(Modifier.height(8.dp))
+    TextButton(
+        onClick = { onAction(OnboardingAction.SkipBackup) },
+        enabled = !state.isBusy,
+        modifier = Modifier.fillMaxWidth()
+    ) { Text(stringResource(R.string.onboarding_skip_backup)) }
+    Text(
+        text = stringResource(R.string.onboarding_skip_backup_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     Spacer(Modifier.height(24.dp))
     HowBackupWorksCard()
 }
