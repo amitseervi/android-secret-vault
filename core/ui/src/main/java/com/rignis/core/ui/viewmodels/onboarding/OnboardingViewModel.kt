@@ -25,13 +25,14 @@ sealed interface OnboardingStep {
     data object PinEntry : OnboardingStep
     data class BackupKeyReveal(val code: String) : OnboardingStep
     data object ConnectGoogle : OnboardingStep
-    data class AliasChoice(val aliases: List<String>) : OnboardingStep
-    data class RestoreKeyEntry(val alias: String, val aliases: List<String>) : OnboardingStep
-    data class NewAliasEntry(val aliases: List<String>) : OnboardingStep
+
+    // The account already has a backup (alias is internal bookkeeping only -
+    // never shown to the user, who only ever sees "a backup already exists").
+    data class RestoreKeyEntry(val alias: String) : OnboardingStep
     data object Done : OnboardingStep
 }
 
-enum class OnboardingFailureReason { PIN_MISMATCH, PIN_INVALID_LENGTH, WRONG_KEY, VAULT_ALREADY_EXISTS, ALIAS_TAKEN, GENERIC }
+enum class OnboardingFailureReason { PIN_MISMATCH, PIN_INVALID_LENGTH, WRONG_KEY, VAULT_ALREADY_EXISTS, GENERIC }
 
 data class OnboardingState(
     val step: OnboardingStep = OnboardingStep.ChooseLock,
@@ -39,8 +40,7 @@ data class OnboardingState(
     val failureReason: OnboardingFailureReason? = null,
     val pin: String = "",
     val pinConfirm: String = "",
-    val enteredCode: String = "",
-    val newAliasName: String = ""
+    val enteredCode: String = ""
 )
 
 sealed interface OnboardingAction {
@@ -51,13 +51,15 @@ sealed interface OnboardingAction {
     data object SubmitPin : OnboardingAction
     data object ConfirmBackupKeySaved : OnboardingAction
     data class ConnectGoogle(val host: BackupAuthHost, val cipherManager: CipherManager) : OnboardingAction
-    data class PickAliasToRestore(val alias: String) : OnboardingAction
-    data object BackToAliasChoice : OnboardingAction
-    data object StartFresh : OnboardingAction
-    data class UpdateNewAliasName(val value: String) : OnboardingAction
-    data class SubmitNewAlias(val host: BackupAuthHost, val cipherManager: CipherManager) : OnboardingAction
     data class UpdateRestoreCode(val value: String) : OnboardingAction
     data class SubmitRestoreCode(val host: BackupAuthHost, val cipherManager: CipherManager) : OnboardingAction
+
+    // Only reachable after the user explicitly confirms they don't have the
+    // key for the backup found on this account: permanently deletes it, then
+    // mints a fresh one in its place.
+    data class DeleteOldBackupAndStartFresh(val host: BackupAuthHost, val cipherManager: CipherManager) :
+        OnboardingAction
+
     data object DismissError : OnboardingAction
 }
 
@@ -79,13 +81,9 @@ class OnboardingViewModel(
             OnboardingAction.SubmitPin -> submitPin()
             OnboardingAction.ConfirmBackupKeySaved -> confirmBackupKeySaved()
             is OnboardingAction.ConnectGoogle -> connectGoogle(e.host, e.cipherManager)
-            is OnboardingAction.PickAliasToRestore -> pickAliasToRestore(e.alias)
-            OnboardingAction.BackToAliasChoice -> backToAliasChoice()
-            OnboardingAction.StartFresh -> startFresh()
-            is OnboardingAction.UpdateNewAliasName -> _state.update { it.copy(newAliasName = e.value) }
-            is OnboardingAction.SubmitNewAlias -> submitNewAlias(e.host, e.cipherManager)
             is OnboardingAction.UpdateRestoreCode -> _state.update { it.copy(enteredCode = e.value) }
             is OnboardingAction.SubmitRestoreCode -> submitRestoreCode(e.host, e.cipherManager)
+            is OnboardingAction.DeleteOldBackupAndStartFresh -> deleteOldBackupAndStartFresh(e.host, e.cipherManager)
             OnboardingAction.DismissError -> _state.update { it.copy(failureReason = null) }
         }
     }
@@ -170,28 +168,10 @@ class OnboardingViewModel(
         if (aliases.isEmpty()) {
             finishLinking(host, DEFAULT_VAULT_ALIAS, cipherManager)
         } else {
-            _state.update { it.copy(step = OnboardingStep.AliasChoice(aliases)) }
+            val alias = aliases.firstOrNull { it == DEFAULT_VAULT_ALIAS } ?: aliases.first()
+            _state.update { it.copy(step = OnboardingStep.RestoreKeyEntry(alias), enteredCode = "") }
             null
         }
-    }
-
-    private fun pickAliasToRestore(alias: String) {
-        val aliases = (_state.value.step as? OnboardingStep.AliasChoice)?.aliases.orEmpty()
-        _state.update { it.copy(step = OnboardingStep.RestoreKeyEntry(alias, aliases), enteredCode = "") }
-    }
-
-    private fun backToAliasChoice() {
-        val aliases = when (val step = _state.value.step) {
-            is OnboardingStep.RestoreKeyEntry -> step.aliases
-            is OnboardingStep.NewAliasEntry -> step.aliases
-            else -> emptyList()
-        }
-        _state.update { it.copy(step = OnboardingStep.AliasChoice(aliases)) }
-    }
-
-    private fun startFresh() {
-        val aliases = (_state.value.step as? OnboardingStep.AliasChoice)?.aliases.orEmpty()
-        _state.update { it.copy(step = OnboardingStep.NewAliasEntry(aliases), newAliasName = "") }
     }
 
     private fun submitRestoreCode(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
@@ -207,14 +187,21 @@ class OnboardingViewModel(
         finishLinking(host, step.alias, cipherManager)
     }
 
-    private fun submitNewAlias(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
-        val step = _state.value.step as? OnboardingStep.NewAliasEntry
+    // Only reachable after the user explicitly confirms they don't have the
+    // key for the backup found at connectGoogle - permanently deletes it on
+    // Drive, then mints a fresh vault from the code already saved back in
+    // the BackupKeyReveal step.
+    private fun deleteOldBackupAndStartFresh(host: BackupAuthHost, cipherManager: CipherManager) = withBusy {
+        val step = _state.value.step as? OnboardingStep.RestoreKeyEntry
             ?: return@withBusy OnboardingFailureReason.GENERIC
-        val name = _state.value.newAliasName.trim()
-        if (name.isEmpty()) return@withBusy OnboardingFailureReason.GENERIC
-        if (step.aliases.contains(name)) return@withBusy OnboardingFailureReason.ALIAS_TAKEN
+        val result = backupManager.deleteVaultAndLink(host, step.alias)
+        result.onFailure { Timber.e(it, "OnboardingViewModel: deleteVaultAndLink failed, alias=%s", step.alias) }
+        if (result.isFailure) return@withBusy OnboardingFailureReason.GENERIC
 
-        finishLinking(host, name, cipherManager)
+        backupManager.syncNow(host, cipherManager, SyncTrigger.AFTER_UNLOCK)
+        logOnboardingCompleted()
+        _state.update { it.copy(step = OnboardingStep.Done) }
+        null
     }
 
     // Links the given alias (minting a fresh vault if it doesn't exist yet,

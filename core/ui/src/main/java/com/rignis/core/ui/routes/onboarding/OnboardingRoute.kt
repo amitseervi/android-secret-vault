@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -20,7 +21,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,9 +82,7 @@ fun OnboardingRoute(
                 OnboardingStep.PinEntry -> PinEntryStep(state, onAction)
                 is OnboardingStep.BackupKeyReveal -> BackupKeyRevealStep(step.code, state, onAction, clipBoardHandler)
                 OnboardingStep.ConnectGoogle -> ConnectGoogleStep(state, onAction, host, cipherManager)
-                is OnboardingStep.AliasChoice -> AliasChoiceStep(step.aliases, onAction)
-                is OnboardingStep.RestoreKeyEntry -> RestoreKeyEntryStep(step.alias, state, onAction, host, cipherManager)
-                is OnboardingStep.NewAliasEntry -> NewAliasEntryStep(state, onAction, host, cipherManager)
+                is OnboardingStep.RestoreKeyEntry -> RestoreKeyEntryStep(state, onAction, host, cipherManager)
                 OnboardingStep.Done -> Unit
             }
 
@@ -101,7 +103,6 @@ private fun failureReasonText(reason: OnboardingFailureReason): Int = when (reas
     OnboardingFailureReason.PIN_INVALID_LENGTH -> R.string.onboarding_error_pin_invalid_length
     OnboardingFailureReason.WRONG_KEY -> R.string.backup_key_wrong_for_account
     OnboardingFailureReason.VAULT_ALREADY_EXISTS -> R.string.vault_already_exists_message
-    OnboardingFailureReason.ALIAS_TAKEN -> R.string.onboarding_error_alias_taken
     OnboardingFailureReason.GENERIC -> R.string.generic_action_failed
 }
 
@@ -187,32 +188,16 @@ private fun ConnectGoogleStep(
 }
 
 @Composable
-private fun AliasChoiceStep(aliases: List<String>, onAction: (OnboardingAction) -> Unit) {
-    StepTitle(stringResource(R.string.onboarding_alias_choice_title), stringResource(R.string.onboarding_alias_choice_body))
-    Spacer(Modifier.height(24.dp))
-    aliases.forEach { alias ->
-        OutlinedButton(
-            onClick = { onAction(OnboardingAction.PickAliasToRestore(alias)) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(alias) }
-        Spacer(Modifier.height(8.dp))
-    }
-    Spacer(Modifier.height(8.dp))
-    TextButton(onClick = { onAction(OnboardingAction.StartFresh) }) {
-        Text(stringResource(R.string.onboarding_start_fresh))
-    }
-}
-
-@Composable
 private fun RestoreKeyEntryStep(
-    alias: String,
     state: OnboardingState,
     onAction: (OnboardingAction) -> Unit,
     host: BackupAuthHost,
     cipherManager: CipherManager
 ) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     StepTitle(
-        stringResource(R.string.onboarding_restore_key_title, alias),
+        stringResource(R.string.onboarding_restore_key_title),
         stringResource(R.string.onboarding_restore_key_body)
     )
     Spacer(Modifier.height(24.dp))
@@ -230,33 +215,29 @@ private fun RestoreKeyEntryStep(
         modifier = Modifier.fillMaxWidth()
     ) { Text(stringResource(R.string.onboarding_continue)) }
     Spacer(Modifier.height(8.dp))
-    TextButton(onClick = { onAction(OnboardingAction.BackToAliasChoice) }, enabled = !state.isBusy) {
-        Text(stringResource(R.string.onboarding_choose_different_backup))
+    TextButton(onClick = { showDeleteConfirm = true }, enabled = !state.isBusy) {
+        Text(stringResource(R.string.onboarding_lost_key))
     }
-}
 
-@Composable
-private fun NewAliasEntryStep(
-    state: OnboardingState, onAction: (OnboardingAction) -> Unit, host: BackupAuthHost, cipherManager: CipherManager
-) {
-    StepTitle(stringResource(R.string.onboarding_new_alias_title), stringResource(R.string.onboarding_new_alias_body))
-    Spacer(Modifier.height(24.dp))
-    OutlinedTextField(
-        value = state.newAliasName,
-        onValueChange = { onAction(OnboardingAction.UpdateNewAliasName(it)) },
-        label = { Text(stringResource(R.string.onboarding_new_alias_label)) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
-    )
-    Spacer(Modifier.height(16.dp))
-    Button(
-        onClick = { onAction(OnboardingAction.SubmitNewAlias(host, cipherManager)) },
-        enabled = !state.isBusy && state.newAliasName.isNotBlank(),
-        modifier = Modifier.fillMaxWidth()
-    ) { Text(stringResource(R.string.onboarding_create)) }
-    Spacer(Modifier.height(8.dp))
-    TextButton(onClick = { onAction(OnboardingAction.BackToAliasChoice) }, enabled = !state.isBusy) {
-        Text(stringResource(R.string.onboarding_back))
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(stringResource(R.string.delete_old_backup_confirm_title)) },
+            text = { Text(stringResource(R.string.delete_old_backup_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    onAction(OnboardingAction.DeleteOldBackupAndStartFresh(host, cipherManager))
+                }) {
+                    Text(stringResource(R.string.delete_old_backup_button))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }
 

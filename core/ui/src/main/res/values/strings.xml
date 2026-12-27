@@ -60,7 +60,7 @@
     <string name="backup_key_label">Backup key</string>
     <string name="confirm_and_continue">Confirm and continue</string>
     <string name="submit_backup_key">Continue</string>
-    <string name="backup_key_warning">Save this key somewhere safe. If you forget it, this cloud backup can never be recovered - not even by us. You\'ll also need it to restore your secrets on another device.</string>
+    <string name="backup_key_warning">Save this key somewhere safe. If you forget it, this cloud backup can never be recovered - not even by us - and you\'d have to delete it to start a new one. You\'ll also need it to restore your secrets on another device.</string>
     <string name="ive_saved_this_key">I\'ve saved this key</string>
     <string name="cancel">Cancel</string>
     <string name="copy">Copy</string>
@@ -105,7 +105,11 @@
     <string name="backup_key_saved_body">Connect a Google account to start backing up. If the account already has a backup, your key must match it.</string>
     <string name="remove_saved_backup_key">Remove saved backup key</string>
     <string name="backup_key_wrong_for_account">This backup key doesn\'t match the backup on that Google account. Your key was kept - try another account or enter the right key.</string>
-    <string name="vault_already_exists_message">That Google account already has a backup. A new key can\'t replace it - use the key you made for that backup, or pick another account.</string>
+    <string name="vault_already_exists_message">That Google account already has a backup. A new key can\'t replace it - use the key you made for that backup, pick another account, or delete it below if you\'ve lost that key.</string>
+    <string name="vault_already_exists_delete_prompt">Don\'t have the key for that backup? You can delete it and start fresh with the key you just saved. This can\'t be undone - the old backup is gone for good.</string>
+    <string name="delete_old_backup_button">Delete old backup and start fresh</string>
+    <string name="delete_old_backup_confirm_title">Delete this backup?</string>
+    <string name="delete_old_backup_confirm_body">This permanently deletes the existing cloud backup on this account. It cannot be recovered afterward. Only do this if you\'ve lost the key for it.</string>
 
     <string name="onboarding_choose_lock_title">Protect your secrets</string>
     <string name="onboarding_choose_lock_body">Choose how you\'ll unlock Secret Vault. This is separate from your device\'s own screen lock.</string>
@@ -121,18 +125,9 @@
     <string name="onboarding_connect_google_title">Connect Google Drive</string>
     <string name="onboarding_connect_google_body">Your secrets are backed up to your own Google Drive, end-to-end encrypted with the key you just saved.</string>
     <string name="onboarding_connect_google_action">Connect Google account</string>
-    <string name="onboarding_alias_choice_title">Existing backups found</string>
-    <string name="onboarding_alias_choice_body">This Google account already has one or more backups. Restore one, or start a new one.</string>
-    <string name="onboarding_start_fresh">Start a new backup</string>
-    <string name="onboarding_restore_key_title">Restore \u201c%s\u201d</string>
-    <string name="onboarding_restore_key_body">Enter the backup key for this vault.</string>
-    <string name="onboarding_choose_different_backup">Choose a different backup</string>
-    <string name="onboarding_new_alias_title">Name this backup</string>
-    <string name="onboarding_new_alias_body">Give this new backup a name, so you can tell it apart from others on this Google account.</string>
-    <string name="onboarding_new_alias_label">Backup name</string>
-    <string name="onboarding_create">Create</string>
-    <string name="onboarding_back">Back</string>
+    <string name="onboarding_restore_key_title">Restore your backup</string>
+    <string name="onboarding_restore_key_body">This Google account already has a backup. Enter its key to restore your secrets.</string>
+    <string name="onboarding_lost_key">I don\'t have this key</string>
     <string name="onboarding_error_pin_mismatch">PINs don\'t match.</string>
     <string name="onboarding_error_pin_invalid_length">PIN must be 4-6 digits.</string>
-    <string name="onboarding_error_alias_taken">That name is already used on this account - pick another.</string>
 </resources>

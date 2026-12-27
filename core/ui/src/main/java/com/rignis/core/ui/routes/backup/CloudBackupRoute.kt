@@ -132,6 +132,11 @@ fun CloudBackupRoute(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+
+            state.pendingReplaceCode?.let {
+                Spacer(Modifier.height(12.dp))
+                DeleteOldBackupCard(state = state, onAction = onAction, host = host)
+            }
         }
     }
 
@@ -308,6 +313,63 @@ private fun CodeEntryCard(
                 Text(stringResource(R.string.submit_backup_key))
             }
         }
+    }
+}
+
+// Shown after "Generate a new key and connect" fails because the account
+// already has a backup - the only way forward here is either the real key
+// for that backup, a different account, or giving up on it entirely, so
+// this offers that last option behind an explicit, irreversible confirmation
+// instead of a text field (naming a second backup was more confusing than
+// useful - see the "delete it" design call this replaced).
+@Composable
+private fun DeleteOldBackupCard(
+    state: BackupPageState,
+    onAction: (BackupPageAction) -> Unit,
+    host: BackupAuthHost
+) {
+    var showConfirm by remember { mutableStateOf(false) }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                stringResource(R.string.vault_already_exists_delete_prompt),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { showConfirm = true },
+                enabled = !state.isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.delete_old_backup_button))
+            }
+        }
+    }
+
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text(stringResource(R.string.delete_old_backup_confirm_title)) },
+            text = { Text(stringResource(R.string.delete_old_backup_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConfirm = false
+                    onAction(BackupPageAction.DeleteOldBackupAndRetry(host))
+                }) {
+                    Text(stringResource(R.string.delete_old_backup_button))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }
 

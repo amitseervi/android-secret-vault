@@ -42,7 +42,11 @@ data class BackupPageState(
     val revealedCode: String? = null,
     val lastActionFailed: Boolean = false,
     val failureReason: BackupFailureReason? = null,
-    val conflictPreview: ConflictPreviewUi? = null
+    val conflictPreview: ConflictPreviewUi? = null,
+    // Set only when generateKeyAndLinkAccount fails with VAULT_ALREADY_EXISTS -
+    // the code the user already saved, kept around so DeleteOldBackupAndRetry
+    // can reuse it without making the user generate (and re-save) a new key.
+    val pendingReplaceCode: String? = null
 )
 
 enum class BackupFailureReason { WRONG_KEY, VAULT_ALREADY_EXISTS }
@@ -64,6 +68,12 @@ sealed interface BackupPageAction {
     // "Generate a new key and connect": links the account with the generated
     // key, which only succeeds when the account has no backup vault yet.
     data class ConfirmGeneratedCode(val host: BackupAuthHost) : BackupPageAction
+
+    // Shown after ConfirmGeneratedCode fails because the account already has
+    // a backup, once the user explicitly confirms they don't have that
+    // backup's key: permanently deletes it, then retries with the same
+    // (already-saved) code, so a forgotten key never dead-ends the flow.
+    data class DeleteOldBackupAndRetry(val host: BackupAuthHost) : BackupPageAction
 
     data class RevealStoredCode(val cipherManager: CipherManager) : BackupPageAction
     data object DismissRevealedCode : BackupPageAction
@@ -119,7 +129,10 @@ class BackupViewModel(
         when (e) {
             is BackupPageAction.LinkAccount -> linkAccount(e.host)
             BackupPageAction.GenerateNewCode -> _local.update {
-                it.copy(pendingGeneratedCode = backupManager.generateBackupCode())
+                it.copy(
+                    pendingGeneratedCode = backupManager.generateBackupCode(),
+                    pendingReplaceCode = null
+                )
             }
 
             BackupPageAction.DismissGeneratedCode -> _local.update {
@@ -129,6 +142,7 @@ class BackupViewModel(
             is BackupPageAction.UpdateEnteredCode -> _local.update { it.copy(enteredCode = e.value) }
             is BackupPageAction.SubmitCode -> submitCode(e.host, e.code)
             is BackupPageAction.ConfirmGeneratedCode -> confirmGeneratedCode(e.host)
+            is BackupPageAction.DeleteOldBackupAndRetry -> deleteOldBackupAndRetry(e.host)
             is BackupPageAction.RevealStoredCode -> revealStoredCode(e.cipherManager)
             BackupPageAction.DismissRevealedCode -> _local.update { it.copy(revealedCode = null) }
             is BackupPageAction.SyncNow -> syncNow(e.host, e.cipherManager, e.trigger)
@@ -202,16 +216,47 @@ class BackupViewModel(
             return@withBusy false
         }
         val result = backupManager.generateKeyAndLinkAccount(host, code.toCharArray())
+        val reason = failureReasonOf(result.exceptionOrNull())
         if (result.isSuccess) {
             Timber.d("BackupViewModel: generated key accepted (fresh vault)")
             analytics.logEvent(AnalyticsEvent.BackupEnabled) {}
         } else {
             Timber.e(result.exceptionOrNull(), "BackupViewModel: generateKeyAndLinkAccount failed")
-            _local.update { it.copy(failureReason = failureReasonOf(result.exceptionOrNull())) }
         }
         // The key dialog closes either way: on failure the key was discarded
-        // and the user starts over (a stale generated key is never reused).
-        _local.update { it.copy(pendingGeneratedCode = null) }
+        // and the user starts over - except on VAULT_ALREADY_EXISTS, where the
+        // already-saved code is kept so DeleteOldBackupAndRetry can reuse it.
+        _local.update {
+            it.copy(
+                pendingGeneratedCode = null,
+                failureReason = reason,
+                pendingReplaceCode = if (reason == BackupFailureReason.VAULT_ALREADY_EXISTS) code else null
+            )
+        }
+        result.isSuccess
+    }
+
+    private fun deleteOldBackupAndRetry(host: BackupAuthHost) = withBusy {
+        val code = _local.value.pendingReplaceCode
+        if (code == null) {
+            Timber.w("BackupViewModel: deleteOldBackupAndRetry called with no pending code")
+            return@withBusy false
+        }
+        val result = backupManager.deleteVaultAndLinkAccount(host, code.toCharArray())
+        val reason = failureReasonOf(result.exceptionOrNull())
+        if (result.isSuccess) {
+            Timber.d("BackupViewModel: deleteOldBackupAndRetry succeeded")
+            analytics.logEvent(AnalyticsEvent.BackupEnabled) {}
+            _local.update { it.copy(pendingReplaceCode = null) }
+        } else {
+            Timber.e(result.exceptionOrNull(), "BackupViewModel: deleteOldBackupAndRetry failed")
+            _local.update {
+                it.copy(
+                    failureReason = reason,
+                    pendingReplaceCode = if (reason == BackupFailureReason.VAULT_ALREADY_EXISTS) code else null
+                )
+            }
+        }
         result.isSuccess
     }
 

@@ -138,6 +138,58 @@ class BackupManagerImpl(
         }
     }
 
+    override suspend fun deleteVaultAndLinkAccount(
+        host: BackupAuthHost, code: CharArray, alias: String
+    ): Result<String> = mutex.withLock {
+        ensureStateRestored()
+        Timber.d("BackupManagerImpl: deleteVaultAndLinkAccount started")
+        if (syncDataStore.backupSettings()?.storedCode != null) {
+            return@withLock Result.failure(IllegalStateException("A backup key is already stored"))
+        }
+        runCatching { codeStore.store(code) }.onFailure {
+            Timber.e(it, "BackupManagerImpl: deleteVaultAndLinkAccount could not store the key")
+            return@withLock Result.failure(it)
+        }
+        val token = authenticator.authorizeDriveAppData(host).getOrElse {
+            Timber.e(it, "BackupManagerImpl: deleteVaultAndLinkAccount authorizeDriveAppData failed")
+            codeStore.clear()
+            return@withLock Result.failure(it)
+        }
+        cachedAccessToken = token
+        vaultMetaStore.deleteVault(token, alias).getOrElse {
+            Timber.e(it, "BackupManagerImpl: deleteVaultAndLinkAccount could not delete the existing vault")
+            codeStore.clear()
+            return@withLock Result.failure(it)
+        }
+        connectLocked(host, code, alias, createOnly = true).onFailure {
+            codeStore.clear()
+            _backupState.value = BackupState.NotConfigured
+        }
+    }
+
+    override suspend fun deleteVaultAndLink(host: BackupAuthHost, alias: String): Result<String> = mutex.withLock {
+        ensureStateRestored()
+        Timber.d("BackupManagerImpl: deleteVaultAndLink started")
+        val code = codeStore.retrieve().getOrElse {
+            Timber.e(it, "BackupManagerImpl: deleteVaultAndLink could not read the stored backup key")
+            return@withLock Result.failure(it)
+        }
+        try {
+            val token = authenticator.authorizeDriveAppData(host).getOrElse {
+                Timber.e(it, "BackupManagerImpl: deleteVaultAndLink authorizeDriveAppData failed")
+                return@withLock Result.failure(it)
+            }
+            cachedAccessToken = token
+            vaultMetaStore.deleteVault(token, alias).getOrElse {
+                Timber.e(it, "BackupManagerImpl: deleteVaultAndLink could not delete the existing vault")
+                return@withLock Result.failure(it)
+            }
+            connectLocked(host, code, alias, createOnly = true)
+        } finally {
+            code.fill(' ')
+        }
+    }
+
     override suspend fun listVaultAliases(host: BackupAuthHost): Result<List<String>> = mutex.withLock {
         Timber.d("BackupManagerImpl: listVaultAliases started")
         val token = authenticator.authorizeDriveAppData(host).getOrElse {

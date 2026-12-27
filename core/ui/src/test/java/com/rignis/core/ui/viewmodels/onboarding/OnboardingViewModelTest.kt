@@ -73,6 +73,7 @@ private class FakeBackupManager : BackupManager {
     var aliasesOnAccount: List<String> = emptyList()
     val mintedVaults = mutableMapOf<String, String>()
     val linkAccountCalls = mutableListOf<String>()
+    val deleteVaultAndLinkCalls = mutableListOf<String>()
     var syncNowCalls = 0
 
     override suspend fun refreshState() {}
@@ -103,6 +104,16 @@ private class FakeBackupManager : BackupManager {
 
     override suspend fun listVaultAliases(host: BackupAuthHost): Result<List<String>> =
         Result.success(aliasesOnAccount)
+
+    override suspend fun deleteVaultAndLinkAccount(
+        host: BackupAuthHost, code: CharArray, alias: String
+    ): Result<String> = error("not used by OnboardingViewModel")
+
+    override suspend fun deleteVaultAndLink(host: BackupAuthHost, alias: String): Result<String> {
+        deleteVaultAndLinkCalls.add(alias)
+        mintedVaults[alias] = savedKey.orEmpty()
+        return Result.success("test@example.com")
+    }
 
     override suspend fun unlockWithCode(host: BackupAuthHost, code: CharArray): Result<Unit> = Result.success(Unit)
     override fun lockBackupKey() {}
@@ -242,14 +253,14 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun connectGoogle_existingVaults_showsAliasChoice() = runTest {
-        backupManager.aliasesOnAccount = listOf("default", "work")
+    fun connectGoogle_existingVault_showsRestoreKeyEntryPreferringDefaultAlias() = runTest {
+        backupManager.aliasesOnAccount = listOf("work", "default")
         viewModel.onAction(OnboardingAction.SelectBiometric)
         viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
 
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
 
-        assertEquals(OnboardingStep.AliasChoice(listOf("default", "work")), viewModel.state.value.step)
+        assertEquals(OnboardingStep.RestoreKeyEntry("default"), viewModel.state.value.step)
         assertTrue(backupManager.linkAccountCalls.isEmpty())
     }
 
@@ -260,13 +271,12 @@ class OnboardingViewModelTest {
         viewModel.onAction(OnboardingAction.SelectBiometric)
         viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
-        viewModel.onAction(OnboardingAction.PickAliasToRestore("work"))
 
         viewModel.onAction(OnboardingAction.UpdateRestoreCode("WRONG-CODE"))
         viewModel.onAction(OnboardingAction.SubmitRestoreCode(fakeHost, fakeCipherManager))
 
         assertEquals(OnboardingFailureReason.WRONG_KEY, viewModel.state.value.failureReason)
-        assertEquals(OnboardingStep.RestoreKeyEntry("work", listOf("work")), viewModel.state.value.step)
+        assertEquals(OnboardingStep.RestoreKeyEntry("work"), viewModel.state.value.step)
         assertEquals(0, backupManager.syncNowCalls)
     }
 
@@ -277,7 +287,6 @@ class OnboardingViewModelTest {
         viewModel.onAction(OnboardingAction.SelectBiometric)
         viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
-        viewModel.onAction(OnboardingAction.PickAliasToRestore("work"))
 
         viewModel.onAction(OnboardingAction.UpdateRestoreCode("REAL-CODE"))
         viewModel.onAction(OnboardingAction.SubmitRestoreCode(fakeHost, fakeCipherManager))
@@ -286,33 +295,22 @@ class OnboardingViewModelTest {
         assertEquals(1, backupManager.syncNowCalls)
     }
 
+    // The user confirmed they don't have the key for the backup found at
+    // ConnectGoogle - this deletes it and mints a fresh one from the code
+    // already saved back in the BackupKeyReveal step, instead of asking the
+    // user to invent a name for a second backup.
     @Test
-    fun startFresh_collidingAliasName_showsAliasTakenError() = runTest {
+    fun deleteOldBackupAndStartFresh_deletesExistingVaultAndFinishes() = runTest {
+        backupManager.mintedVaults["default"] = "OLD-CODE-NOBODY-HAS"
         backupManager.aliasesOnAccount = listOf("default")
         viewModel.onAction(OnboardingAction.SelectBiometric)
         viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
         viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
-        viewModel.onAction(OnboardingAction.StartFresh)
 
-        viewModel.onAction(OnboardingAction.UpdateNewAliasName("default"))
-        viewModel.onAction(OnboardingAction.SubmitNewAlias(fakeHost, fakeCipherManager))
+        viewModel.onAction(OnboardingAction.DeleteOldBackupAndStartFresh(fakeHost, fakeCipherManager))
 
-        assertEquals(OnboardingFailureReason.ALIAS_TAKEN, viewModel.state.value.failureReason)
-        assertTrue(backupManager.linkAccountCalls.isEmpty())
-    }
-
-    @Test
-    fun startFresh_newAliasName_mintsAndFinishes() = runTest {
-        backupManager.aliasesOnAccount = listOf("default")
-        viewModel.onAction(OnboardingAction.SelectBiometric)
-        viewModel.onAction(OnboardingAction.ConfirmBackupKeySaved)
-        viewModel.onAction(OnboardingAction.ConnectGoogle(fakeHost, fakeCipherManager))
-        viewModel.onAction(OnboardingAction.StartFresh)
-
-        viewModel.onAction(OnboardingAction.UpdateNewAliasName("personal"))
-        viewModel.onAction(OnboardingAction.SubmitNewAlias(fakeHost, fakeCipherManager))
-
-        assertEquals(listOf("personal"), backupManager.linkAccountCalls)
+        assertEquals(listOf("default"), backupManager.deleteVaultAndLinkCalls)
         assertEquals(OnboardingStep.Done, viewModel.state.value.step)
+        assertEquals(1, backupManager.syncNowCalls)
     }
 }

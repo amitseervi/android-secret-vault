@@ -69,6 +69,17 @@ class VaultMetaStore(
             setPassword(accessToken, alias, password).getOrThrow()
         }
 
+    // Deletes every Drive appDataFolder file tagged with [alias] - the vault
+    // meta plus every secret/tombstone file a sync ever wrote under it (see
+    // SyncEngine's own "alias" appProperty) - so a forgotten key's vault can
+    // be fully replaced rather than leaving ciphertext no key will ever
+    // unlock again. Irreversible; callers must confirm with the user first.
+    suspend fun deleteVault(accessToken: String, alias: String): Result<Unit> = runCatching {
+        driveClient.listAppDataFiles(accessToken).getOrThrow()
+            .filter { (it.appProperties[ALIAS_PROPERTY] ?: DEFAULT_ALIAS) == alias }
+            .forEach { driveClient.deleteFile(accessToken, it.fileId).getOrThrow() }
+    }
+
     suspend fun unlockWithPassword(accessToken: String, alias: String, password: CharArray): Result<UnlockedVault> =
         runCatching {
             val meta = fetch(accessToken, alias).getOrThrow() ?: throw VaultNotConfiguredException()
