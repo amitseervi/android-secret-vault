@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.rignisCommonAndroidPlugin)
+    alias(libs.plugins.pulseRuneCommonAndroidPlugin)
     alias(libs.plugins.licences)
     alias(libs.plugins.google.service)
     alias(libs.plugins.google.crashlytics)
@@ -27,7 +27,7 @@ fun releaseSigningProp(key: String): String? = localProperties.getProperty(key) 
 val releaseStoreFile = releaseSigningProp("RELEASE_STORE_FILE")?.let { rootProject.file(it) }
 
 android {
-    namespace = "com.rignis.mysecrets"
+    namespace = "com.pulse.rune.vault"
     compileSdk = 36
 
     // OnePlus installs to the guest user otherwise; target the owner user.
@@ -36,7 +36,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.rignis.mysecrets"
+        applicationId = "com.pulse.rune.vault"
         minSdk = 24
         targetSdk = 36
         versionCode = 4

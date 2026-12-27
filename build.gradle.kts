@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.ksp) apply false
-    alias(libs.plugins.rignisCommonAndroidPlugin) apply false
+    alias(libs.plugins.pulseRuneCommonAndroidPlugin) apply false
     alias(libs.plugins.licences) apply false
     alias(libs.plugins.google.service) apply false
     alias(libs.plugins.google.crashlytics) apply false

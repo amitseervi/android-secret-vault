@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.rignis.settings.core"
+    namespace = "com.pulse.rune.settings.core"
     compileSdk = 36
 
     defaultConfig {

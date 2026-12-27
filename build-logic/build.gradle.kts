@@ -4,13 +4,13 @@ plugins {
 
 gradlePlugin {
     plugins {
-        create("rignisCommonAndroidPlugin") {
-            id = "rignis.common.android"
-            implementationClass = "com.rignis.plugins.RignisCommonAndroidPlugin"
+        create("pulseRuneCommonAndroidPlugin") {
+            id = "pulse.rune.common.android"
+            implementationClass = "com.pulse.rune.plugins.PulseRuneCommonAndroidPlugin"
         }
         create("OpenSourceLicencePlugin") {
-            id = "rignis.licences"
-            implementationClass = "com.rignis.plugins.OpenSourceLicencePlugin"
+            id = "pulse.rune.licences"
+            implementationClass = "com.pulse.rune.plugins.OpenSourceLicencePlugin"
         }
     }
 }

@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.rignis.crypto.core"
+    namespace = "com.pulse.rune.crypto.core"
     compileSdk = 36
 
     defaultConfig {

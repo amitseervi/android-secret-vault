@@ -87,7 +87,7 @@ kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "kotlin-ksp" }
-rignisCommonAndroidPlugin = { id = "rignis.common.android" }
-licences = { id = "rignis.licences" }
+pulseRuneCommonAndroidPlugin = { id = "pulse.rune.common.android" }
+licences = { id = "pulse.rune.licences" }
 google-service = { id = "com.google.gms.google-services", version.ref = "google-service" }
 google-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "google-crashlytics" }

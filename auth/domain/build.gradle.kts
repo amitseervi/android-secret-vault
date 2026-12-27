@@ -3,11 +3,11 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.rignisCommonAndroidPlugin)
+    alias(libs.plugins.pulseRuneCommonAndroidPlugin)
 }
 
 android {
-    namespace = "com.rignis.auth.domain"
+    namespace = "com.pulse.rune.auth.domain"
     compileSdk = 36
 
     defaultConfig {

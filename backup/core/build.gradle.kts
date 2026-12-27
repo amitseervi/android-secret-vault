@@ -5,7 +5,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.rignisCommonAndroidPlugin)
+    alias(libs.plugins.pulseRuneCommonAndroidPlugin)
 }
 
 // GOOGLE_SERVER_CLIENT_ID is the Web OAuth client ID from Google Cloud
@@ -22,7 +22,7 @@ val localProperties = Properties().apply {
 val googleServerClientId: String = localProperties.getProperty("GOOGLE_SERVER_CLIENT_ID").orEmpty()
 
 android {
-    namespace = "com.rignis.backup.core"
+    namespace = "com.pulse.rune.backup.core"
     compileSdk = 36
 
     defaultConfig {

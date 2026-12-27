@@ -4,11 +4,11 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.rignisCommonAndroidPlugin)
+    alias(libs.plugins.pulseRuneCommonAndroidPlugin)
 }
 
 android {
-    namespace = "com.rignis.core.ui"
+    namespace = "com.pulse.rune.core.ui"
     compileSdk = 36
 
     defaultConfig {
