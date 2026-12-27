@@ -19,12 +19,14 @@ import com.rignis.core.ui.routes.home.HomeRoute
 import com.rignis.core.ui.routes.home.HomeScreenDrawer
 import com.rignis.core.ui.routes.onboarding.OnboardingRoute
 import com.rignis.core.ui.routes.settings.SettingsRoute
+import com.rignis.core.ui.routes.unlock.UnlockPinRoute
 import com.rignis.core.ui.viewmodels.backup.BackupViewModel
 import com.rignis.core.ui.viewmodels.detail.DetailViewModel
 import com.rignis.core.ui.viewmodels.devoptions.DeveloperOptionsViewModel
 import com.rignis.core.ui.viewmodels.home.HomeViewModel
 import com.rignis.core.ui.viewmodels.onboarding.OnboardingViewModel
 import com.rignis.core.ui.viewmodels.settings.SettingsViewModel
+import com.rignis.core.ui.viewmodels.unlock.UnlockPinViewModel
 import com.rignis.mysecrets.BuildConfig
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -46,6 +48,18 @@ fun AppNavigation(
                 onComplete = {
                     navController.navigate(AppDestination.Home.route) {
                         popUpTo(AppDestination.Onboarding.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(AppDestination.UnlockPin.route) {
+            val unlockViewModel: UnlockPinViewModel = koinViewModel()
+            UnlockPinRoute(
+                viewModel = unlockViewModel,
+                onUnlocked = {
+                    navController.navigate(AppDestination.Home.route) {
+                        popUpTo(AppDestination.UnlockPin.route) { inclusive = true }
                     }
                 }
             )

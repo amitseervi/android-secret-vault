@@ -132,4 +132,9 @@
     <string name="onboarding_replace_key_body">Save this key somewhere safe. Confirming will permanently delete the old backup on this account and replace it with this one.</string>
     <string name="onboarding_error_pin_mismatch">PINs don\'t match.</string>
     <string name="onboarding_error_pin_invalid_length">PIN must be 4-6 digits.</string>
+
+    <string name="unlock_pin_title">Enter your PIN</string>
+    <string name="unlock_pin_body">Unlock Secret Vault to continue.</string>
+    <string name="unlock_pin_button">Unlock</string>
+    <string name="unlock_pin_wrong">Wrong PIN. Try again.</string>
 </resources>

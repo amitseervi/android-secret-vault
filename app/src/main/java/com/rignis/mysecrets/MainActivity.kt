@@ -13,6 +13,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.rignis.auth.domain.AppLockManager
+import com.rignis.auth.domain.LockMethod
 import com.rignis.mysecrets.nav.AppDestination
 import com.rignis.mysecrets.nav.AppNavigation
 import com.rignis.mysecrets.ui.theme.AppTheme
@@ -51,10 +52,18 @@ class MainActivity : FragmentActivity(), AndroidScopeComponent {
         }
         installSplashScreen().setKeepOnScreenCondition { startDestination == null }
         lifecycleScope.launch {
-            startDestination = if (appLockManager.isLockConfigured()) {
-                AppDestination.Home.route
-            } else {
-                AppDestination.Onboarding.route
+            // PIN/pattern mode keeps its derived key in memory only, for as
+            // long as this process lives (DekHolder, never persisted) - a
+            // fresh process always needs it re-entered here before Home,
+            // even though the lock itself was already configured earlier.
+            // Biometric mode has no such session: CipherManagerImpl prompts
+            // per-operation instead, so it goes straight to Home.
+            startDestination = when {
+                !appLockManager.isLockConfigured() -> AppDestination.Onboarding.route
+                appLockManager.currentLockMethod() in setOf(LockMethod.PIN, LockMethod.PATTERN) &&
+                    !appLockManager.isSessionUnlocked.value -> AppDestination.UnlockPin.route
+
+                else -> AppDestination.Home.route
             }
         }
 

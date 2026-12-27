@@ -3,6 +3,8 @@ package com.rignis.mysecrets.nav
 sealed class AppDestination(val route: String) {
     data object Onboarding : AppDestination("onboarding")
 
+    data object UnlockPin : AppDestination("unlock_pin")
+
     data object Home : AppDestination("home")
 
     data object Detail : AppDestination("detail?id={id}")
