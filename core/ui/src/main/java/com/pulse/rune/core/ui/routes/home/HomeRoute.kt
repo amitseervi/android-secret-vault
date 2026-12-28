@@ -85,7 +85,7 @@ fun HomeRoute(
     cipherManager: CipherManager,
     navigateToAddSecret: () -> Unit,
     openDetailPage: (id: String) -> Unit,
-    openDrawer: () -> Unit,
+    openDrawer: (() -> Unit)?,
     analytics: Analytics
 ) {
     TrackScreen(analytics, "Home")
@@ -129,7 +129,7 @@ private fun HomeScreen(
     onAction: (HomePageEvent) -> Unit,
     navigateToAddSecret: () -> Unit,
     openDetailPage: (id: String) -> Unit,
-    openDrawer: () -> Unit,
+    openDrawer: (() -> Unit)?,
     showBackupWarning: Boolean,
     canPullRefresh: Boolean,
     isPullRefreshing: Boolean,
@@ -140,13 +140,16 @@ private fun HomeScreen(
         TopAppBar(title = {
             Text(stringResource(R.string.top_app_bar_title))
         }, navigationIcon = {
-            IconButton(onClick = openDrawer) {
-                BadgedBox(badge = {
-                    if (showBackupWarning) {
-                        Badge(containerColor = MaterialTheme.colorScheme.error)
+            // No menu button when navigation is permanently on screen (tablets).
+            if (openDrawer != null) {
+                IconButton(onClick = openDrawer) {
+                    BadgedBox(badge = {
+                        if (showBackupWarning) {
+                            Badge(containerColor = MaterialTheme.colorScheme.error)
+                        }
+                    }) {
+                        Icon(Icons.Default.Menu, "Drawer Menu")
                     }
-                }) {
-                    Icon(Icons.Default.Menu, "Drawer Menu")
                 }
             }
         }, colors = TopAppBarDefaults.topAppBarColors(
