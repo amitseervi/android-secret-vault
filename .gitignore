@@ -14,3 +14,7 @@ app/release
 *.jks
 *.keystore
 .vscode/settings.json
+
+# Play Store screenshot tool output
+tools/store-screenshots/output/
+__pycache__/

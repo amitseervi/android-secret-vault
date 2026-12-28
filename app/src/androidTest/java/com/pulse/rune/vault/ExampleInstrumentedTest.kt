@@ -19,6 +19,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.pulse.rune.vault", appContext.packageName)
+        assertEquals("com.pulse.rune.vault.debug", appContext.packageName)
     }
 }

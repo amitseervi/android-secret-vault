@@ -1,0 +1,44 @@
+{
+  "package": "com.pulse.rune.vault.shots",
+  "outputDir": "output",
+  "activity": "com.pulse.rune.vault.MainActivity",
+  "apk": "app/build/outputs/apk/storeShots/app-storeShots.apk",
+  "gradleTask": ":app:assembleStoreShots",
+  "demoMode": true,
+  "stepDelay": 0.8,
+  "defaultTimeout": 10,
+
+  "profiles": [
+    { "name": "phone",     "avd": "Pixel_8_API_34", "size": "1080x1920", "density": 420 },
+    { "name": "tablet-7",  "avd": "Pixel_8_API_34", "size": "1200x1920", "density": 320 },
+    { "name": "tablet-10", "avd": "Pixel_8_API_34", "size": "1600x2560", "density": 320 }
+  ],
+
+  "setup": [
+    { "action": "stop" },
+    { "action": "clear_data", "comment": "fresh install state" }
+  ],
+
+  "flow": [
+    { "action": "launch", "comment": "first launch, empty vault",
+      "extras": { "store_shots_skip_onboarding": true } },
+    { "action": "wait_for", "text": "No secrets saved yet" },
+    { "action": "screenshot", "name": "empty-home" },
+
+    { "action": "launch", "comment": "relaunch with demo secrets seeded",
+      "extras": { "store_shots_skip_onboarding": true, "store_shots_seed": true } },
+    { "action": "wait_for", "text": "Netflix" },
+    { "action": "screenshot", "name": "home-with-secrets" },
+
+    { "action": "tap", "text": "Netflix" },
+    { "action": "wait_for", "text": "Copy secret", "optional": true },
+    { "action": "screenshot", "name": "secret-detail" },
+    { "action": "key", "key": "BACK" },
+
+    { "action": "tap", "desc": "Drawer Menu" },
+    { "action": "screenshot", "name": "drawer" },
+    { "action": "tap", "text": "About" },
+    { "action": "wait_for", "text": "How your data is protected" },
+    { "action": "screenshot", "name": "about" }
+  ]
+}

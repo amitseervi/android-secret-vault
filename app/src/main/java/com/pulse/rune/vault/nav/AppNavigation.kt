@@ -129,7 +129,7 @@ fun AppNavigation(
                 navController.navigateUp()
             }, koinInject(), onNavigateToCloudBackup = {
                 navController.navigate(AppDestination.CloudBackup.route)
-            }, showBackupWarning = rememberShowBackupWarning(settingsBackupViewModel), isDebugBuild = BuildConfig.DEBUG, onNavigateToDeveloperOptions = {
+            }, showBackupWarning = rememberShowBackupWarning(settingsBackupViewModel), isDebugBuild = BuildConfig.DEBUG && !BuildConfig.STORE_SHOTS, onNavigateToDeveloperOptions = {
                 navController.navigate(AppDestination.DeveloperOptions.route)
             })
         }

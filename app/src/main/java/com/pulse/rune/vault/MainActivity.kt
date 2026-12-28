@@ -13,7 +13,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.pulse.rune.auth.domain.AppLockManager
+import com.pulse.rune.auth.domain.CipherManager
 import com.pulse.rune.auth.domain.LockMethod
+import com.pulse.rune.store.api.DataStore
 import com.pulse.rune.vault.nav.AppDestination
 import com.pulse.rune.vault.nav.AppNavigation
 import com.pulse.rune.vault.ui.theme.AppTheme
@@ -32,6 +34,7 @@ import org.koin.core.scope.Scope
 class MainActivity : FragmentActivity(), AndroidScopeComponent {
     override val scope: Scope by activityScope()
     private val appLockManager: AppLockManager by inject()
+    private val dataStore: DataStore by inject()
 
     // Resolved once, before the first frame, so the app never flashes Home
     // before onboarding when no lock is configured yet - the splash screen
@@ -52,6 +55,9 @@ class MainActivity : FragmentActivity(), AndroidScopeComponent {
         }
         installSplashScreen().setKeepOnScreenCondition { startDestination == null }
         lifecycleScope.launch {
+            if (BuildConfig.STORE_SHOTS) {
+                StoreShotsBootstrap.run(intent, appLockManager, dataStore, scope.get<CipherManager>())
+            }
             // PIN/pattern mode keeps its derived key in memory only, for as
             // long as this process lives (DekHolder, never persisted) - a
             // fresh process always needs it re-entered here before Home,
