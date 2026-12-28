@@ -29,15 +29,32 @@ class Tests(unittest.TestCase):
         self.assertEqual(t.find_node(nodes, {"id": "fab"})["desc"], "Add")
         self.assertEqual(t.find_node(nodes, {"text": "Title", "index": 1})["class"], "android.widget.TextView")
         self.assertIsNone(t.find_node(nodes, {"text": "Nope"}))
+        self.assertEqual(t.center(t.find_node(nodes, {"text_or_desc": "Add"})), (950, 1750))
+        self.assertEqual(t.center(t.find_node(nodes, {"text_or_desc": "Save"})), (200, 230))
         self.assertIsNotNone(t.find_node(nodes, {"text_contains": "sav"}))
 
     def test_validate_config(self):
         ok = {"package": "p", "flow": [{"action": "screenshot", "name": "a"}]}
         self.assertEqual(t.validate_config(ok), [])
+        self.assertEqual(len(t.validate_config({"package": "p", "flow": [{"action": "night_mode"}]})), 1)
+        self.assertEqual(t.validate_config({"package": "p", "flow": [{"action": "night_mode", "enabled": True}]}), [])
         bad = {"flow": [{"action": "tap"}, {"action": "bogus"}, {"action": "screenshot", "name": "a b"}]}
         self.assertEqual(len(t.validate_config(bad)), 4)
         dup = {"package": "p", "flow": [{"action": "screenshot", "name": "a"}] * 2}
         self.assertEqual(len(t.validate_config(dup)), 1)
+
+    def test_step_profile_filter(self):
+        cfg = {"package": "p", "profiles": [{"name": "phone"}, {"name": "tablet"}],
+               "flow": [{"action": "screenshot", "name": "a", "profiles": ["phone"]}]}
+        self.assertEqual(t.validate_config(cfg), [])
+        cfg["flow"][0]["profiles"] = ["watch"]
+        self.assertEqual(len(t.validate_config(cfg)), 1)
+        r = t.Runner(t.Adb(dry_run=True), {"package": "p"}, Path("/nonexistent"), True, "tablet")
+        r.step({"action": "screenshot", "name": "a", "profiles": ["phone"]})
+        self.assertEqual(r.shots, [])
+        r.profile_name = "phone"
+        r.step({"action": "screenshot", "name": "a", "profiles": ["phone"]})
+        self.assertEqual(len(r.shots), 1)
 
     def test_shipped_flow_is_valid(self):
         cfg = json.loads((t.HERE / "flows/default.json").read_text())

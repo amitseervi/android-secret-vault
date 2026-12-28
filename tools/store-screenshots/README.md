@@ -4,7 +4,7 @@ Replays a scripted UI flow on a device over `adb` + `uiautomator`, takes a scree
 
 ```
 python3 store_screenshots.py run flows/default.json --dry-run     # validate + print adb commands, no device touched
-python3 store_screenshots.py run flows/default.json --build          # boots AVDs, builds + installs storeShots, runs all profiles
+python3 store_screenshots.py run flows/default.json                  # boots AVDs, builds + installs automation, runs all profiles
 python3 store_screenshots.py run flows/default.json --serial emulator-5554
 python3 store_screenshots.py run flows/default.json --profile phone
 python3 store_screenshots.py check output                          # re-validate existing shots
@@ -25,7 +25,7 @@ The bot uses a dedicated build type, `automation` (`./gradlew :app:assembleAutom
 Pass the extras from a flow with `{ "action": "launch", "extras": { "automation_seed": true } }`. Release and plain debug builds ignore them. It installs as `com.pulse.rune.vault.auto` (debug is `.debug`), so it sits next to your real install. `activity` in the flow file must be the fully qualified class, since a relative `.MainActivity` would resolve against the suffixed package.
 
 ## Emulators
-A profile can name an AVD (`"avd": "Pixel_8_API_34"`; list yours with `store_screenshots.py emulators`). The tool boots it if it isn't running, reuses it across profiles, and shuts down only emulators it started itself (`--keep-emulator` to leave them up). `--serial` overrides this and uses that device for every profile. With `apk` and `gradleTask` set in the flow file it installs the build for you; add `--build` to run gradle first, `--no-install` to skip.
+A profile can name an AVD (`"avd": "Pixel_8_API_34"`; list yours with `store_screenshots.py emulators`). The tool boots it if it isn't running, reuses it across profiles, and shuts down only emulators it started itself (`--keep-emulator` to leave them up). `--serial` overrides this and uses that device for every profile. With `apk` and `gradleTask` set in the flow file it installs the build for you; it runs gradle first by default (incremental, so quick when nothing changed) so screenshots never come from a stale APK; `--no-build` skips that, `--no-install` skips installing.
 
 ## Flow file (JSON)
 Top level: `package`, `activity`, `apk`, `gradleTask`, `outputDir`, `demoMode` (clean status bar: 12:00, full battery, no notifications; default true), `stepDelay`, `defaultTimeout`, `profiles`, `setup`, `flow`.
@@ -46,8 +46,9 @@ Top level: `package`, `activity`, `apk`, `gradleTask`, `outputDir`, `demoMode` (
 | `wait_for` | a selector, `timeout` |
 | `screenshot` | `name` |
 | `grant_permission` | `permission` |
+| `night_mode` | `enabled` true/false - system dark theme (`cmd uimode night`); the device's original setting is restored when the profile finishes |
 
-Selector keys: `text`, `text_contains`, `desc` (content-desc), `desc_contains`, `id` (resource-id suffix), `class`, `index` (nth match). Any step also takes `timeout`, `optional` (skip on failure), `then_wait`, `comment`.
+Selector keys: `text`, `text_contains`, `desc` (content-desc), `desc_contains`, `text_or_desc` (matches either - e.g. a label that is text in a drawer but only a content description on an icon rail), `id` (resource-id suffix), `class`, `index` (nth match). Any step also takes `timeout`, `profiles` (run only for the named profiles, e.g. a drawer shot that only exists on phones), `optional` (skip the step instead of failing when it can't be done, e.g. a button that only exists on phones), `then_wait`, `comment`.
 
 Compose screens have no resource ids, so match on visible `text` or on `contentDescription`. To find what to match, run `adb exec-out uiautomator dump /dev/tty` on the screen in question.
 

@@ -101,7 +101,7 @@ def pick_device(serial):
 # UI lookup
 # --------------------------------------------------------------------------
 BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
-SELECTOR_KEYS = ("text", "text_contains", "desc", "desc_contains", "id", "class")
+SELECTOR_KEYS = ("text", "text_contains", "desc", "desc_contains", "text_or_desc", "id", "class")
 
 
 def parse_nodes(xml_text):
@@ -125,6 +125,9 @@ def matches(node, sel):
     if "text" in sel and node["text"] != sel["text"]:
         return False
     if "text_contains" in sel and sel["text_contains"].lower() not in node["text"].lower():
+        return False
+    # Same label shown as text in a drawer, or only as a content description on an icon-only rail.
+    if "text_or_desc" in sel and sel["text_or_desc"] not in (node["text"], node["desc"]):
         return False
     if "desc" in sel and node["desc"] != sel["desc"]:
         return False
@@ -154,7 +157,7 @@ def center(node):
 KEYS = {"BACK": 4, "HOME": 3, "ENTER": 66, "TAB": 61, "DEL": 67, "APP_SWITCH": 187,
         "DPAD_DOWN": 20, "DPAD_UP": 19, "ESCAPE": 111}
 ACTIONS = {"launch", "stop", "clear_data", "tap", "type", "key", "swipe", "wait", "wait_for",
-           "screenshot", "grant_permission"}
+           "screenshot", "grant_permission", "night_mode"}
 
 
 def selector_of(step):
@@ -180,8 +183,13 @@ def validate_config(cfg):
         for i, step in enumerate(cfg.get(section, [])):
             where = f"{section}[{i}]"
             action = step.get("action")
+            if "profiles" in step and not (isinstance(step["profiles"], list) and
+                                           all(p in names for p in step["profiles"])):
+                errors.append(f"{where}: 'profiles' must list profile names from this file")
             if action not in ACTIONS:
                 errors.append(f"{where}: unknown action {action!r}")
+            elif action == "night_mode" and not isinstance(step.get("enabled"), bool):
+                errors.append(f"{where}: night_mode needs 'enabled': true or false")
             elif action == "launch" and not isinstance(step.get("extras", {}), dict):
                 errors.append(f"{where}: launch 'extras' must be an object")
             elif action == "tap" and not (selector_of(step).keys() - {"index"} or "xy" in step):
@@ -203,8 +211,9 @@ def validate_config(cfg):
 
 
 class Runner:
-    def __init__(self, adb, cfg, out_dir, dry_run):
+    def __init__(self, adb, cfg, out_dir, dry_run, profile_name=None):
         self.adb, self.cfg, self.out_dir, self.dry = adb, cfg, out_dir, dry_run
+        self.profile_name = profile_name
         self.package = cfg["package"]
         self.shots = []
         self.screen = (1080, 1920)
@@ -228,6 +237,8 @@ class Runner:
 
     def step(self, step):
         action = step["action"]
+        if "profiles" in step and self.profile_name not in step["profiles"]:
+            return  # step is limited to other profiles
         timeout = step.get("timeout", self.cfg.get("defaultTimeout", 10))
         optional = step.get("optional", False)
         label = step.get("comment") or action
@@ -245,7 +256,7 @@ class Runner:
 
     def do_launch(self, step, _):
         # `extras` become intent extras (bool -> --ez, int -> --ei, str -> --es); -S restarts
-        # the app so a fresh process sees them. The storeShots build reads
+        # the app so a fresh process sees them. The automation build reads
         # automation_skip_onboarding / automation_seed (see AutomationBootstrap.kt).
         cmd = ["am", "start", "-S", "-W", "-n", f"{self.package}/{self.cfg.get('activity', 'com.pulse.rune.vault.MainActivity')}"]
         for key, value in step.get("extras", {}).items():
@@ -258,6 +269,11 @@ class Runner:
 
     def do_clear_data(self, step, _):
         self.adb.shell("pm", "clear", self.package)
+
+    def do_night_mode(self, step, _):
+        # System-wide dark theme; the app follows it (theme preference defaults to "system").
+        # run_profile restores the device's original setting afterwards.
+        self.adb.shell("cmd", "uimode", "night", "yes" if step["enabled"] else "no")
 
     def do_grant_permission(self, step, _):
         self.adb.shell("pm", "grant", self.package, step["permission"])
@@ -383,19 +399,23 @@ def stop_emulator(serial, proc):
         proc.terminate()
 
 
+_BUILT = set()
+
+
 def build_and_install(adb, cfg, build, dry):
     apk = cfg.get("apk")
     if not apk:
         return
     apk_path = (HERE / ".." / ".." / apk).resolve()
-    if build:
+    if build and apk not in _BUILT:
+        _BUILT.add(apk)
         task = cfg.get("gradleTask", ":app:assembleAutomation")
         cmd = [str(HERE / ".." / ".." / "gradlew"), task, "-q"]
         print("building:", " ".join(cmd))
         if not dry and subprocess.run(cmd, cwd=HERE / ".." / "..").returncode != 0:
             raise FlowError("gradle build failed")
     if not dry and not apk_path.exists():
-        raise FlowError(f"{apk_path} not found - run with --build")
+        raise FlowError(f"{apk_path} not found - run without --no-build")
     print(f"installing {apk_path.name}")
     adb.run("install", "-r", "-g", str(apk_path))
 
@@ -416,10 +436,18 @@ def set_demo_mode(adb, on):
     demo("-e", "command", "notifications", "-e", "visible", "false")
 
 
+def current_night_mode(adb):
+    """'yes' / 'no' / 'auto' - what to restore once the flow is done."""
+    out = adb.shell("cmd", "uimode", "night", check=False)
+    m = re.search(r"(yes|no|auto)", out.lower())
+    return m.group(1) if m else "auto"
+
+
 def run_profile(adb, cfg, profile, base_out, dry):
     name = profile["name"]
     print(f"\n== profile: {name} ==")
     resized = False
+    original_night = None if dry else current_night_mode(adb)
     try:
         if "size" in profile:
             adb.shell("wm", "size", profile["size"])
@@ -428,7 +456,7 @@ def run_profile(adb, cfg, profile, base_out, dry):
             time.sleep(0 if dry else 2)
         if cfg.get("demoMode", True):
             set_demo_mode(adb, True)
-        runner = Runner(adb, cfg, base_out / profile.get("folder", name), dry)
+        runner = Runner(adb, cfg, base_out / profile.get("folder", name), dry, name)
         runner.refresh_screen_size()
         for section in ("setup", "flow"):
             if cfg.get(section):
@@ -439,6 +467,8 @@ def run_profile(adb, cfg, profile, base_out, dry):
     finally:
         if cfg.get("demoMode", True):
             set_demo_mode(adb, False)
+        if original_night:
+            adb.shell("cmd", "uimode", "night", original_night, check=False)
         if resized:
             adb.shell("wm", "size", "reset", check=False)
             adb.shell("wm", "density", "reset", check=False)
@@ -544,7 +574,7 @@ def cmd_run(args):
                 serial = default_serial
             adb = Adb(serial, args.dry_run)
             if not args.no_install:
-                build_and_install(adb, cfg, args.build, args.dry_run)
+                build_and_install(adb, cfg, not args.no_build, args.dry_run)
             shots = run_profile(adb, cfg, profile, out, args.dry_run)
             print(f"{len(shots)} screenshot(s) for {profile['name']}")
     finally:
@@ -565,7 +595,8 @@ def main(argv=None):
     run.add_argument("--serial")
     run.add_argument("--profile", action="append", help="only this profile (repeatable)")
     run.add_argument("--out", help="output directory")
-    run.add_argument("--build", action="store_true", help="build the apk with gradle first")
+    run.add_argument("--no-build", action="store_true",
+                     help="don't run gradle first (the apk on disk may be stale!)")
     run.add_argument("--no-install", action="store_true", help="skip installing the apk (already installed)")
     run.add_argument("--keep-emulator", action="store_true", help="leave emulators this tool started running")
     run.add_argument("--dry-run", action="store_true", help="validate and print adb commands, touch no device")

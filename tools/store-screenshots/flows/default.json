@@ -30,14 +30,21 @@
     { "action": "wait_for", "text": "Netflix" },
     { "action": "screenshot", "name": "home-with-secrets" },
 
+    { "action": "night_mode", "enabled": true, "then_wait": 2, "comment": "dark theme" },
+    { "action": "wait_for", "text": "Netflix" },
+    { "action": "screenshot", "name": "home-with-secrets-night" },
+    { "action": "night_mode", "enabled": false, "then_wait": 2 },
+    { "action": "wait_for", "text": "Netflix" },
+
     { "action": "tap", "text": "Netflix" },
+    { "action": "tap", "text": "Unlock", "optional": true, "comment": "reveal the secret (no prompt in the automation build)" },
     { "action": "wait_for", "text": "Copy secret", "optional": true },
     { "action": "screenshot", "name": "secret-detail" },
     { "action": "key", "key": "BACK" },
 
-    { "action": "tap", "desc": "Drawer Menu" },
-    { "action": "screenshot", "name": "drawer" },
-    { "action": "tap", "text": "About" },
+    { "action": "tap", "desc": "Drawer Menu", "profiles": ["phone"] },
+    { "action": "screenshot", "name": "drawer", "profiles": ["phone"] },
+    { "action": "tap", "text_or_desc": "About", "comment": "drawer item, or rail icon on tablets" },
     { "action": "wait_for", "text": "How your data is protected" },
     { "action": "screenshot", "name": "about" }
   ]
