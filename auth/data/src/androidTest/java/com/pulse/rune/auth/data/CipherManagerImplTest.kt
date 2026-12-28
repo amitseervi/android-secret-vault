@@ -103,4 +103,14 @@ class CipherManagerImplTest {
 
         assertTrue(decrypted.isFailure)
     }
+
+    @Test
+    fun encryptWithoutActivity_usesHybridFormat_andDecryptsViaCipherManager() = withCipherManager { cipherManager ->
+        // The headless (background sync) path encrypts through KeystoreEncryptor alone.
+        val encrypted = KeystoreEncryptor().encrypt("pulled secret".toByteArray())
+
+        assertTrue(KeystoreEncryptor.isHybrid(encrypted.iv))
+        val decrypted = cipherManager.decryptData(encrypted.encryptedBody, encrypted.iv)
+        assertArrayEquals("pulled secret".toByteArray(), decrypted.getOrThrow())
+    }
 }

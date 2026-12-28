@@ -1,5 +1,6 @@
 package com.pulse.rune.auth.data
 
+import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -7,6 +8,9 @@ import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
 import com.pulse.rune.auth.data.KeystoreEncryptor.Companion.CIPHER_TRANSFORMATION
 import com.pulse.rune.auth.data.KeystoreEncryptor.Companion.CREDENTIAL_KEY_ALIAS
+import com.pulse.rune.auth.data.KeystoreEncryptor.Companion.isHybrid
+import com.pulse.rune.auth.data.KeystoreEncryptor.Companion.openBody
+import com.pulse.rune.auth.data.KeystoreEncryptor.Companion.unpackHeader
 import com.pulse.rune.auth.data.KeystoreEncryptor.Companion.getSecretKey
 import com.pulse.rune.auth.data.KeystoreEncryptor.Companion.resolveKeyAlias
 import com.pulse.rune.auth.domain.AppLockManager
@@ -32,8 +36,10 @@ class CipherManagerImpl(
     private val keyAlias = resolveKeyAlias()
 
     // DEVICE_CREDENTIAL with a CryptoObject is only supported on API 30+.
+    // The hybrid key pair accepts device credential from API 30; legacy rows
+    // are bound to whichever authenticators their AES key was created with.
     private val authenticators =
-        if (keyAlias == CREDENTIAL_KEY_ALIAS) BIOMETRIC_STRONG or DEVICE_CREDENTIAL else BIOMETRIC_STRONG
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) BIOMETRIC_STRONG or DEVICE_CREDENTIAL else BIOMETRIC_STRONG
 
     // PIN/pattern mode uses the session-unlocked DEK directly (plain AES-GCM,
     // no Keystore/biometric involved) instead of the per-operation Keystore
@@ -52,6 +58,7 @@ class CipherManagerImpl(
             return EncryptedData(cipher.doFinal(data), cipher.iv)
         }
 
+        // Public-key wrap: needs no user authentication.
         return keystoreEncryptor.encrypt(data)
     }
 
@@ -69,6 +76,12 @@ class CipherManagerImpl(
                 Result.failure(e)
             }
         }
+        if (isHybrid(iv)) return decryptHybrid(body, iv)
+        return decryptLegacy(body, iv)
+    }
+
+    // Rows written before the hybrid scheme: AES-GCM under the legacy Keystore key.
+    private suspend fun decryptLegacy(body: ByteArray, iv: ByteArray): Result<ByteArray> {
         if (BuildConfig.DEBUG) {
             // The key generated for debug builds has no biometric requirement,
             // so decryption can happen directly without a BiometricPrompt.
@@ -92,28 +105,74 @@ class CipherManagerImpl(
             return Result.failure(e)
         }
     }
+    private suspend fun decryptHybrid(body: ByteArray, iv: ByteArray): Result<ByteArray> {
+        val header = unpackHeader(iv)
+        return try {
+            val dek = if (BuildConfig.DEBUG) {
+                // Debug key pair has no auth requirement: unwrap directly.
+                keystoreEncryptor.newUnwrapCipher().doFinal(header.wrappedDek)
+            } else {
+                callbackToSuspend { onSuccess, onError ->
+                    try {
+                        authenticate(keystoreEncryptor.newUnwrapCipher(), authenticators, onError) { authed ->
+                            try {
+                                onSuccess(authed.doFinal(header.wrappedDek))
+                            } catch (e: Exception) {
+                                onError(e)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        onError(e)
+                    }
+                }
+            }
+            try {
+                Result.success(openBody(dek, header.iv, body))
+            } finally {
+                dek.fill(0)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private fun decryptDataInternal(
         body: ByteArray, iv: ByteArray, onSuccess: (ByteArray) -> Unit, onError: (Throwable) -> Unit
+    ) {
+        val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getSecretKey(keyAlias), GCMParameterSpec(128, iv))
+        authenticate(cipher, legacyAuthenticators, onError) { authed ->
+            try {
+                onSuccess(authed.doFinal(body))
+            } catch (e: Exception) {
+                onError(e)
+            }
+        }
+    }
+
+    private val legacyAuthenticators =
+        if (keyAlias == CREDENTIAL_KEY_ALIAS) BIOMETRIC_STRONG or DEVICE_CREDENTIAL else BIOMETRIC_STRONG
+
+    private fun authenticate(
+        cipher: Cipher,
+        authenticators: Int,
+        onError: (Throwable) -> Unit,
+        onAuthed: (Cipher) -> Unit,
     ) {
         val prompt = BiometricPrompt(
             activity,
             executorFactory.mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val cipher = result.cryptoObject?.cipher
-                    if (cipher == null) {
+                    val authed = result.cryptoObject?.cipher
+                    if (authed == null) {
                         onError(RuntimeException("Unknown exception - 01"))
                         return
                     }
-                    try {
-                        onSuccess(cipher.doFinal(body))
-                    } catch (e: Exception) {
-                        onError(e)
-                    }
+                    onAuthed(authed)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    System.out.println("amittest -- on authentication error");
                     onError(RuntimeException("$errorCode - $errString"))
                 }
             })
@@ -125,12 +184,7 @@ class CipherManagerImpl(
         if (authenticators and DEVICE_CREDENTIAL == 0) {
             infoBuilder.setNegativeButtonText("Negative")
         }
-        val info = infoBuilder.build()
-
-        val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-        val spec = GCMParameterSpec(128, iv)
-        cipher.init(Cipher.DECRYPT_MODE, getSecretKey(keyAlias), spec)
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        prompt.authenticate(infoBuilder.build(), BiometricPrompt.CryptoObject(cipher))
     }
 
     override suspend fun canAuthenticate(): CanAuthenticate {
