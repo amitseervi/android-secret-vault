@@ -11,7 +11,7 @@ import org.koin.dsl.module
 val analyticsModule = module {
     single {
         // Screenshot-bot runs must not pollute real usage analytics.
-        if (BuildConfig.STORE_SHOTS) {
+        if (BuildConfig.AUTOMATION) {
             object : Analytics {
                 override fun logEvent(event: AnalyticsEvent, builder: ParamBuilder.() -> Unit) = Unit
             }

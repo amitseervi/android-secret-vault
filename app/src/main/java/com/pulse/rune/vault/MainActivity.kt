@@ -55,8 +55,8 @@ class MainActivity : FragmentActivity(), AndroidScopeComponent {
         }
         installSplashScreen().setKeepOnScreenCondition { startDestination == null }
         lifecycleScope.launch {
-            if (BuildConfig.STORE_SHOTS) {
-                StoreShotsBootstrap.run(intent, appLockManager, dataStore, scope.get<CipherManager>())
+            if (BuildConfig.AUTOMATION) {
+                AutomationBootstrap.run(intent, appLockManager, dataStore, scope.get<CipherManager>())
             }
             // PIN/pattern mode keeps its derived key in memory only, for as
             // long as this process lives (DekHolder, never persisted) - a

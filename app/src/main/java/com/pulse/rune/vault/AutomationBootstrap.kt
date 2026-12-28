@@ -9,17 +9,17 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Bot-only setup for the Play Store screenshot tool (tools/store-screenshots).
- * Only ever called when BuildConfig.STORE_SHOTS is true (the `storeShots`
+ * Only ever called when BuildConfig.AUTOMATION is true (the `automation`
  * build type), driven by launch-intent extras:
  *
- *   adb shell am start -n com.pulse.rune.vault.shots/com.pulse.rune.vault.MainActivity \
- *       --ez store_shots_skip_onboarding true --ez store_shots_seed true
+ *   adb shell am start -n com.pulse.rune.vault.auto/com.pulse.rune.vault.MainActivity \
+ *       --ez automation_skip_onboarding true --ez automation_seed true
  *
  * All sample data below is made up.
  */
-object StoreShotsBootstrap {
-    const val EXTRA_SKIP_ONBOARDING = "store_shots_skip_onboarding"
-    const val EXTRA_SEED = "store_shots_seed"
+object AutomationBootstrap {
+    const val EXTRA_SKIP_ONBOARDING = "automation_skip_onboarding"
+    const val EXTRA_SEED = "automation_seed"
 
     private val demoSecrets = listOf(
         "Netflix" to "demo-password-1",

@@ -1,9 +1,9 @@
 {
-  "package": "com.pulse.rune.vault.shots",
+  "package": "com.pulse.rune.vault.auto",
   "outputDir": "output",
   "activity": "com.pulse.rune.vault.MainActivity",
-  "apk": "app/build/outputs/apk/storeShots/app-storeShots.apk",
-  "gradleTask": ":app:assembleStoreShots",
+  "apk": "app/build/outputs/apk/automation/app-automation.apk",
+  "gradleTask": ":app:assembleAutomation",
   "demoMode": true,
   "stepDelay": 0.8,
   "defaultTimeout": 10,
@@ -21,12 +21,12 @@
 
   "flow": [
     { "action": "launch", "comment": "first launch, empty vault",
-      "extras": { "store_shots_skip_onboarding": true } },
+      "extras": { "automation_skip_onboarding": true } },
     { "action": "wait_for", "text": "No secrets saved yet" },
     { "action": "screenshot", "name": "empty-home" },
 
     { "action": "launch", "comment": "relaunch with demo secrets seeded",
-      "extras": { "store_shots_skip_onboarding": true, "store_shots_seed": true } },
+      "extras": { "automation_skip_onboarding": true, "automation_seed": true } },
     { "action": "wait_for", "text": "Netflix" },
     { "action": "screenshot", "name": "home-with-secrets" },
 

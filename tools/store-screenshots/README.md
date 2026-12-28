@@ -14,15 +14,15 @@ python3 -m unittest test_store_screenshots                          # tool's own
 
 Output: `output/<profile>/NN_<name>.png`, one folder per Play device type (phone, tablet-7, tablet-10).
 
-## The `storeShots` build type
-The bot uses a dedicated build type, `storeShots` (`./gradlew :app:assembleStoreShots`), not plain debug. It is debug-derived (so `FLAG_SECURE` is off and the Keystore key needs no biometric - release builds would screenshot blank), plus bypasses guarded by `BuildConfig.STORE_SHOTS`, which is true only in this type:
+## The `automation` build type
+The bot uses a dedicated build type, `automation` (`./gradlew :app:assembleAutomation`), not plain debug. It is debug-derived (so `FLAG_SECURE` is off and the Keystore key needs no biometric - release builds would screenshot blank), plus bypasses guarded by `BuildConfig.AUTOMATION`, which is true only in this type:
 
-- **Skip onboarding** - launch extra `store_shots_skip_onboarding` sets up the biometric lock so the flow lands on Home.
-- **Seed demo secrets** - launch extra `store_shots_seed` inserts five made-up secrets (only into an empty vault). See `StoreShotsBootstrap.kt`.
+- **Skip onboarding** - launch extra `automation_skip_onboarding` sets up the biometric lock so the flow lands on Home.
+- **Seed demo secrets** - launch extra `automation_seed` inserts five made-up secrets (only into an empty vault). See `AutomationBootstrap.kt`.
 - **No analytics** - events are dropped, so bot runs don't pollute real usage data.
 - **No Developer Options** entry in Settings.
 
-Pass the extras from a flow with `{ "action": "launch", "extras": { "store_shots_seed": true } }`. Release and plain debug builds ignore them. It installs as `com.pulse.rune.vault.shots` (debug is `.debug`), so it sits next to your real install. `activity` in the flow file must be the fully qualified class, since a relative `.MainActivity` would resolve against the suffixed package.
+Pass the extras from a flow with `{ "action": "launch", "extras": { "automation_seed": true } }`. Release and plain debug builds ignore them. It installs as `com.pulse.rune.vault.auto` (debug is `.debug`), so it sits next to your real install. `activity` in the flow file must be the fully qualified class, since a relative `.MainActivity` would resolve against the suffixed package.
 
 ## Emulators
 A profile can name an AVD (`"avd": "Pixel_8_API_34"`; list yours with `store_screenshots.py emulators`). The tool boots it if it isn't running, reuses it across profiles, and shuts down only emulators it started itself (`--keep-emulator` to leave them up). `--serial` overrides this and uses that device for every profile. With `apk` and `gradleTask` set in the flow file it installs the build for you; add `--build` to run gradle first, `--no-install` to skip.

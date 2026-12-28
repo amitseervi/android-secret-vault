@@ -246,7 +246,7 @@ class Runner:
     def do_launch(self, step, _):
         # `extras` become intent extras (bool -> --ez, int -> --ei, str -> --es); -S restarts
         # the app so a fresh process sees them. The storeShots build reads
-        # store_shots_skip_onboarding / store_shots_seed (see StoreShotsBootstrap.kt).
+        # automation_skip_onboarding / automation_seed (see AutomationBootstrap.kt).
         cmd = ["am", "start", "-S", "-W", "-n", f"{self.package}/{self.cfg.get('activity', 'com.pulse.rune.vault.MainActivity')}"]
         for key, value in step.get("extras", {}).items():
             flag = "--ez" if isinstance(value, bool) else "--ei" if isinstance(value, int) else "--es"
@@ -389,7 +389,7 @@ def build_and_install(adb, cfg, build, dry):
         return
     apk_path = (HERE / ".." / ".." / apk).resolve()
     if build:
-        task = cfg.get("gradleTask", ":app:assembleStoreShots")
+        task = cfg.get("gradleTask", ":app:assembleAutomation")
         cmd = [str(HERE / ".." / ".." / "gradlew"), task, "-q"]
         print("building:", " ".join(cmd))
         if not dry and subprocess.run(cmd, cwd=HERE / ".." / "..").returncode != 0:

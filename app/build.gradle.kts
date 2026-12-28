@@ -63,7 +63,7 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
             buildConfigField("Boolean", "LOGGING_ENABLED", "false")
-            buildConfigField("Boolean", "STORE_SHOTS", "false")
+            buildConfigField("Boolean", "AUTOMATION", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             )
@@ -73,20 +73,20 @@ android {
             // Installs next to the release build instead of replacing it.
             applicationIdSuffix = ".debug"
             buildConfigField("Boolean", "LOGGING_ENABLED", "true")
-            buildConfigField("Boolean", "STORE_SHOTS", "false")
+            buildConfigField("Boolean", "AUTOMATION", "false")
         }
 
-        // Build for the Play Store screenshot bot (tools/store-screenshots):
-        // a debug build (no FLAG_SECURE, no biometric gate on the Keystore
-        // key) plus bot-only bypasses guarded by BuildConfig.STORE_SHOTS -
+        // Build for automated UI runs (Play Store screenshot bot in
+        // tools/store-screenshots, UI test bots): a debug build (no FLAG_SECURE, no biometric gate on the Keystore
+        // key) plus bot-only bypasses guarded by BuildConfig.AUTOMATION -
         // skip onboarding, seed demo secrets, no analytics, no developer
-        // options. Installs as <applicationId>.shots. Never ship it.
+        // options. Installs as <applicationId>.auto. Never ship it.
         // Library modules have no such type, so they resolve to their debug variant.
-        create("storeShots") {
+        create("automation") {
             initWith(getByName("debug"))
-            applicationIdSuffix = ".shots"
+            applicationIdSuffix = ".auto"
             matchingFallbacks += listOf("debug")
-            buildConfigField("Boolean", "STORE_SHOTS", "true")
+            buildConfigField("Boolean", "AUTOMATION", "true")
         }
     }
     compileOptions {
