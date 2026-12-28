@@ -36,7 +36,13 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import com.pulse.rune.backup.api.SyncTrigger
+import com.pulse.rune.core.ui.viewmodels.backup.BackupPageAction
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -103,7 +109,16 @@ fun HomeRoute(
 
     val state = viewModel.state.collectAsStateWithLifecycle()
     val showBackupWarning = rememberShowBackupWarning(backupViewModel)
-    HomeScreen(state, viewModel::onAction, navigateToAddSecret, openDetailPage, openDrawer, showBackupWarning)
+    val backupState by backupViewModel.state.collectAsStateWithLifecycle()
+    HomeScreen(
+        state, viewModel::onAction, navigateToAddSecret, openDetailPage, openDrawer, showBackupWarning,
+        canPullRefresh = backupState.canSync,
+        isPullRefreshing = backupState.isPullRefreshing,
+        showAutoSyncBar = backupState.isAutoSyncing,
+        onRefresh = {
+            backupViewModel.onAction(BackupPageAction.SyncNow(backupAuthHost, cipherManager, SyncTrigger.USER_REQUESTED))
+        },
+    )
 
 }
 
@@ -115,7 +130,11 @@ private fun HomeScreen(
     navigateToAddSecret: () -> Unit,
     openDetailPage: (id: String) -> Unit,
     openDrawer: () -> Unit,
-    showBackupWarning: Boolean
+    showBackupWarning: Boolean,
+    canPullRefresh: Boolean,
+    isPullRefreshing: Boolean,
+    showAutoSyncBar: Boolean,
+    onRefresh: () -> Unit,
 ) {
     Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
         TopAppBar(title = {
@@ -146,68 +165,88 @@ private fun HomeScreen(
         }
 
     }) { innerPadding ->
-        if (state.value.canAuthenticate != CanAuthenticate.YES) {
-            when (state.value.canAuthenticate) {
-                CanAuthenticate.NOT_ENROLLED -> {
-                    Column(
-                        modifier = Modifier
-                            .padding(innerPadding)
-                            .fillMaxSize()
-                            .padding(horizontal = 32.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            Text(stringResource(R.string.enroll_message), textAlign = TextAlign.Center)
-                            Spacer(modifier = Modifier.height(16.dp))
-                            BiometricEnrollButton()
-                        } else {
-                            Text(
-                                stringResource(R.string.biometric_not_available),
-                                textAlign = TextAlign.Center
+        Box(Modifier.padding(innerPadding).fillMaxSize()) {
+            PullRefreshContainer(canPullRefresh, isPullRefreshing, onRefresh) {
+                if (state.value.canAuthenticate != CanAuthenticate.YES) {
+                    when (state.value.canAuthenticate) {
+                        CanAuthenticate.NOT_ENROLLED -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 32.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    Text(stringResource(R.string.enroll_message), textAlign = TextAlign.Center)
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    BiometricEnrollButton()
+                                } else {
+                                    Text(
+                                        stringResource(R.string.biometric_not_available),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 32.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.biometric_not_available),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    when (val stateValue = state.value) {
+                        is HomePageState.Empty -> {
+                            HomePageEmpty(modifier = Modifier)
+                        }
+
+                        is HomePageState.Loaded -> {
+                            HomePage(
+                                modifier = Modifier,
+                                state = stateValue,
+                                openDetailPage = openDetailPage
                             )
                         }
                     }
                 }
-
-                else -> {
-                    Column(
-                        modifier = Modifier
-                            .padding(innerPadding)
-                            .fillMaxSize()
-                            .padding(horizontal = 32.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = stringResource(R.string.biometric_not_available),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
             }
-        } else {
-            when (val stateValue = state.value) {
-                is HomePageState.Empty -> {
-                    HomePageEmpty(modifier = Modifier.padding(innerPadding))
-                }
-
-                is HomePageState.Loaded -> {
-                    HomePage(
-                        modifier = Modifier.padding(innerPadding),
-                        state = stateValue,
-                        openDetailPage = openDetailPage
-                    )
-                }
+            // Horizontal bar: the automatic on-open sync (a pull shows the circular indicator instead).
+            if (showAutoSyncBar) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
         }
+    }
+}
 
+@Composable
+private fun PullRefreshContainer(
+    enabled: Boolean, isRefreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit
+) {
+    if (enabled) {
+        PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+            content()
+        }
+    } else {
+        content()
     }
 }
 
 @Composable
 private fun HomePageEmpty(modifier: Modifier) {
-    return Box(modifier = modifier.fillMaxSize()) {
+    // A (single-item) list rather than a plain Box so pull-to-refresh has a scrollable child.
+    return LazyColumn(modifier = modifier.fillMaxSize()) { item {
+      Box(modifier = Modifier.fillParentMaxSize()) {
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -242,6 +281,8 @@ private fun HomePageEmpty(modifier: Modifier) {
                 textAlign = TextAlign.Center
             )
         }
+        }
+      }
     }
 }
 

@@ -50,8 +50,22 @@ data class BackupPageState(
     // False until BackupManager has restored its persisted state - without
     // it the default NotConfigured would flash an "unlinked" warning on
     // every launch for users who do have a backup account linked.
-    val isStateLoaded: Boolean = false
+    val isStateLoaded: Boolean = false,
+    // The trigger of the sync pass currently running through this ViewModel,
+    // or null. Lets the UI tell a user's pull-to-refresh (circular pull
+    // indicator) from the automatic on-open sync (horizontal bar).
+    val activeSyncTrigger: SyncTrigger? = null
 ) {
+    val isPullRefreshing: Boolean
+        get() = activeSyncTrigger == SyncTrigger.USER_REQUESTED
+
+    val isAutoSyncing: Boolean
+        get() = activeSyncTrigger == SyncTrigger.APP_OPEN
+
+    // Pull-to-refresh only makes sense once a Google account is linked.
+    val canSync: Boolean
+        get() = isStateLoaded && !showNoBackupWarning
+
     // True when no Google account is linked, i.e. secrets exist only on this
     // device and would be lost with it.
     val showNoBackupWarning: Boolean
@@ -305,7 +319,12 @@ class BackupViewModel(
     private fun syncNow(host: BackupAuthHost, cipherManager: CipherManager, trigger: SyncTrigger) =
         withBusy {
             Timber.d("BackupViewModel: syncNow started, trigger=%s", trigger.name)
-            val report = backupManager.syncNow(host, cipherManager, trigger)
+            _local.update { it.copy(activeSyncTrigger = trigger) }
+            val report = try {
+                backupManager.syncNow(host, cipherManager, trigger)
+            } finally {
+                _local.update { it.copy(activeSyncTrigger = null) }
+            }
             val outcome = when {
                 report.failed > 0 || report.skippedNotStaged > 0 || report.conflicts > 0 -> "partial"
                 else -> "success"
