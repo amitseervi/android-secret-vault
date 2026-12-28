@@ -30,12 +30,12 @@
     <string name="delete">Delete</string>
     <string name="about_secret_vault">About Secret Vault</string>
     <string name="about_page_title">Secret Vault</string>
-    <string name="about_page_description">"\nSecret Vault securely stores your private information using industry-standard encryption. Your secrets remain encrypted at all times and can only be viewed after biometric authentication.\n                "</string>
+    <string name="about_page_description">Secret Vault keeps your private information encrypted on your device. Your secrets stay encrypted at all times and can only be viewed after you unlock the app with your biometrics, device PIN, or the app PIN or pattern you set.</string>
     <string name="how_data_is_protected">How your data is protected</string>
-    <string name="about_page_b1">AES encryption is used to securely protect all stored secrets.</string>
-    <string name="about_page_b2">Encrypted data is stored locally using Room database.</string>
-    <string name="about_page_b3">Your decryption key is stored inside AndroidKeyStore hardware, the most secure place on your device.</string>
-    <string name="about_page_b4">Only your biometric authentication can unlock your secret information.</string>
+    <string name="about_page_b1">Every secret is encrypted with its own random AES-256-GCM key. That key is then locked with an RSA-2048 key pair, so no secret is ever stored in readable form.</string>
+    <string name="about_page_b2">Encrypted data is stored locally on your device using a Room database.</string>
+    <string name="about_page_b3">The private key never leaves your device\'s secure hardware (Android Keystore) and cannot be exported, even by Secret Vault.</string>
+    <string name="about_page_b4">Reading a secret needs your authentication. Saving or syncing one does not, so optional cloud backup can update your vault in the background without ever being able to read it.</string>
     <string name="privacy_first">Privacy policy</string>
     <string name="privacy_b1">Your secrets are stored encrypted on your device. Secret Vault has no servers and no account system - we never receive your secrets, your PIN, or your backup key.</string>
     <string name="privacy_b2">Cloud backup is optional and can be turned off at any time in Settings. When on, secrets are encrypted on your device with a key derived from your backup key (Argon2id, AES-256-GCM) before upload.</string>
