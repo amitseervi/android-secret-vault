@@ -17,9 +17,13 @@ class ExampleUnitTest {
 
     @Test
     fun testCoroutineCallback() = runTest {
-        val result: Result<Boolean> = callbackToSuspend { onSuccess, onError ->
-            utility(12, onSuccess, onError)
+        val result = runCatching {
+            callbackToSuspend<Result<Boolean>> { onSuccess, onError ->
+                utility(12, onSuccess, onError)
+            }
         }
+
+        assertEquals("Data is not equal to 21", result.exceptionOrNull()?.message)
     }
 
     fun utility(data: Int, onSuccess: (Result<Boolean>) -> Unit, onError: (e: Exception) -> Unit) {
