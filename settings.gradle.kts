@@ -19,7 +19,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "My Secrets"
+rootProject.name = "Lockleaf"
 include(":app")
 include(":auth:domain")
 include(":auth:data")

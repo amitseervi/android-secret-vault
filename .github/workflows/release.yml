@@ -74,8 +74,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          file="my-secrets-$TAG.aab"
+          file="lockleaf-$TAG.aab"
           cp app/build/outputs/bundle/release/app-release.aab "$file"
           gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --verify-tag --title "My Secrets ${TAG#v}" --generate-notes
+            gh release create "$TAG" --verify-tag --title "Lockleaf ${TAG#v}" --generate-notes
           gh release upload "$TAG" "$file" --clobber

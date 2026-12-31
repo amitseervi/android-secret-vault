@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="top_app_bar_title">Secret Vault</string>
+    <string name="top_app_bar_title">Lockleaf</string>
     <string name="home">Home</string>
     <string name="settings">Settings</string>
     <string name="about">About</string>
     <string name="open_source_licenses">Open Source Licenses</string>
-    <string name="open_source_licenses_intro">Secret Vault is built with the following open source libraries. Tap one to read its licence.</string>
+    <string name="open_source_licenses_intro">Lockleaf is built with the following open source libraries. Tap one to read its licence.</string>
     <string name="open_source_licenses_empty">No licence information is available in this build.</string>
     <string name="open_source_license_unknown">Licence not specified</string>
     <string name="choose_app_theme">Choose App Theme</string>
@@ -28,20 +28,20 @@
     <string name="copy_secret">Copy secret</string>
     <string name="save">Save</string>
     <string name="delete">Delete</string>
-    <string name="about_secret_vault">About Secret Vault</string>
-    <string name="about_page_title">Secret Vault</string>
-    <string name="about_page_description">Secret Vault keeps your private information encrypted on your device. Your secrets stay encrypted at all times and can only be viewed after you unlock the app with your biometrics, device PIN, or the app PIN or pattern you set.</string>
+    <string name="about_secret_vault">About Lockleaf</string>
+    <string name="about_page_title">Lockleaf</string>
+    <string name="about_page_description">Lockleaf keeps your private information encrypted on your device. Your secrets stay encrypted at all times and can only be viewed after you unlock the app with your biometrics, device PIN, or the app PIN or pattern you set.</string>
     <string name="how_data_is_protected">How your data is protected</string>
     <string name="about_page_b1">Every secret is encrypted with its own random AES-256-GCM key. That key is then locked with an RSA-2048 key pair, so no secret is ever stored in readable form.</string>
     <string name="about_page_b2">Encrypted data is stored locally on your device using a Room database.</string>
-    <string name="about_page_b3">The private key never leaves your device\'s secure hardware (Android Keystore) and cannot be exported, even by Secret Vault.</string>
+    <string name="about_page_b3">The private key never leaves your device\'s secure hardware (Android Keystore) and cannot be exported, even by Lockleaf.</string>
     <string name="about_page_b4">Reading a secret needs your authentication. Saving or syncing one does not, so optional cloud backup can update your vault in the background without ever being able to read it.</string>
     <string name="privacy_first">Privacy policy</string>
-    <string name="privacy_b1">Your secrets are stored encrypted on your device. Secret Vault has no servers and no account system - we never receive your secrets, your PIN, or your backup key.</string>
+    <string name="privacy_b1">Your secrets are stored encrypted on your device. Lockleaf has no servers and no account system - we never receive your secrets, your PIN, or your backup key.</string>
     <string name="privacy_b2">Cloud backup is optional and can be turned off at any time in Settings. When on, secrets are encrypted on your device with a key derived from your backup key (Argon2id, AES-256-GCM) before upload.</string>
-    <string name="privacy_b3">Encrypted backups are stored in a hidden, app-only folder of your own Google Drive. Secret Vault can only access that folder - never your other Drive files - and Google only ever sees unreadable encrypted data.</string>
+    <string name="privacy_b3">Encrypted backups are stored in a hidden, app-only folder of your own Google Drive. Lockleaf can only access that folder - never your other Drive files - and Google only ever sees unreadable encrypted data.</string>
     <string name="privacy_b4">Your Google account email is used to sign in and is kept on your device to show which account is connected. It is not sent to us.</string>
-    <string name="privacy_b5">Your decrypted secrets are never stored, logged, or shared by Secret Vault, and are never included in analytics or crash reports.</string>
+    <string name="privacy_b5">Your decrypted secrets are never stored, logged, or shared by Lockleaf, and are never included in analytics or crash reports.</string>
     <string name="privacy_b6">We use Firebase Analytics and Crashlytics to collect anonymous usage events (such as which screens are opened) and crash diagnostics. These never contain secret titles, contents, or backup keys.</string>
     <string name="privacy_b7">You control your data: delete any secret at any time, or disconnect backup in Settings. Your backup stays in your Google Drive until you delete it.</string>
     <string name="privacy_b8">If you lose your backup key, that cloud backup can never be recovered by anyone, including us - there is no recovery option.</string>
@@ -58,7 +58,7 @@
     <string name="how_backup_works_b1">Your backup key is created on this device. It never leaves it, and we can\'t see it.</string>
     <string name="how_backup_works_b2">Before anything is uploaded, each secret (title and contents) is encrypted on your device with a key derived from your backup key, using Argon2id and AES-256-GCM.</string>
     <string name="how_backup_works_b3">Only that encrypted data is uploaded - to a hidden, app-only folder in your own Google Drive. Google, and anyone who gets into your Drive, sees unreadable data.</string>
-    <string name="how_backup_works_b4">Secret Vault can only reach its own hidden folder, never your other Drive files.</string>
+    <string name="how_backup_works_b4">Lockleaf can only reach its own hidden folder, never your other Drive files.</string>
     <string name="how_backup_works_b5">To restore on a new device, sign in with the same Google account and enter your backup key. You can view your key later in Backup &amp; Sync after unlocking the app.</string>
     <string name="how_backup_works_b6">Keep your backup key safe: if you lose it, nobody - including us - can recover your backup.</string>
     <string name="cloud_backup_title">Backup &amp; Sync</string>
@@ -130,7 +130,7 @@
     <string name="delete_old_backup_confirm_body">This permanently deletes the existing cloud backup on this account. It cannot be recovered afterward. Only do this if you\'ve lost the key for it.</string>
 
     <string name="onboarding_choose_lock_title">Protect your secrets</string>
-    <string name="onboarding_choose_lock_body">Choose how you\'ll unlock Secret Vault. This is separate from your device\'s own screen lock.</string>
+    <string name="onboarding_choose_lock_body">Choose how you\'ll unlock Lockleaf. This is separate from your device\'s own screen lock.</string>
     <string name="onboarding_use_biometric">Use biometrics</string>
     <string name="onboarding_use_pin">Use a PIN</string>
     <string name="onboarding_pin_title">Create a PIN</string>
@@ -154,7 +154,7 @@
     <string name="onboarding_error_pin_invalid_length">PIN must be 4-6 digits.</string>
 
     <string name="unlock_pin_title">Enter your PIN</string>
-    <string name="unlock_pin_body">Unlock Secret Vault to continue.</string>
+    <string name="unlock_pin_body">Unlock Lockleaf to continue.</string>
     <string name="unlock_pin_button">Unlock</string>
     <string name="unlock_pin_wrong">Wrong PIN. Try again.</string>
 </resources>
